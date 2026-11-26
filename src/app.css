@@ -228,6 +228,10 @@ a{
 /* a fieldset with a label around every radio button */
 .switch{
     --switch-padding: 2px;
+    --switch-border: 2px;
+    /* the knob sits border + padding inside the outer edge, so its corners are that much smaller:
+       then the gap is just as wide in the corners as along the sides */
+    --switch-inner-radius: calc(var(--radius-pill) - var(--switch-border) - var(--switch-padding));
     --switch-options: 2;
     position: relative;
     display: grid;
@@ -237,7 +241,7 @@ a{
     width: fit-content;
     margin: 0;
     padding: var(--switch-padding);
-    border: 2px solid var(--color-primary);
+    border: var(--switch-border) solid var(--color-primary);
     border-radius: var(--radius-pill);
     background: var(--color-background);
 
@@ -252,7 +256,7 @@ a{
         inset-block: var(--switch-padding);
         inset-inline-start: var(--switch-padding);
         width: calc((100% - 2 * var(--switch-padding)) / var(--switch-options));
-        border-radius: var(--radius-pill);
+        border-radius: var(--switch-inner-radius);
         background: var(--color-primary);
         transition: translate .25s ease;
 
@@ -271,14 +275,14 @@ a{
 
     label{
         /* with the padding and border of the switch it's 44px high, like a .pill */
-        min-height: calc(2.75rem - 2 * var(--switch-padding) - 4px);
+        min-height: calc(2.75rem - 2 * var(--switch-padding) - 2 * var(--switch-border));
         /* in front of the knob */
         position: relative;
         display: inline-flex;
         align-items: center;
         justify-content: center;
         padding-inline: 1rem;
-        border-radius: var(--radius-pill);
+        border-radius: var(--switch-inner-radius);
         color: var(--color-text);
         cursor: pointer;
         transition: color .25s;

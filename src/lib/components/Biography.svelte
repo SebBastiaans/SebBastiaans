@@ -12,7 +12,7 @@
         <li>Specializing in <span class="hint" data-tooltip="Try different view width's in your dev tools ;)">responsive</span>, accesible, performing, progressive enhanced websites</li>
         <li>Understanding design, translating it to code</li>
         <li>Scrumming, communicating, collaborating</li>
-        <li>Soon to be AI prompt whisperer</li>
+        <li>Using/creating AI rules, skills and tools</li>
     </ul>
 
     <!-- <h3>Just like creating stuff</h3> -->

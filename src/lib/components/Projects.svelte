@@ -169,17 +169,18 @@
         z-index: 1;
         display: flex;
         align-items: center;
-        justify-content: space-between;
-        /* on small screens the video button and counter go to a second line when they don't fit */
+        /* on small screens the video button and counter go to a second line when they don't fit,
+           where they are aligned left */
         flex-wrap: wrap;
         gap: .5rem;
         padding: .75rem var(--page-padding);
         background-color: var(--color-glass);
     }
 
-    .project-video-toggle{
-        /* pushes the button and the counter to the right */
-        margin-inline-start: auto;
+    /* on one line the filter pushes the button and the counter to the right. On the filter, not on the button:
+       when they wrap to their own line, this margin is left behind on the first line and they start on the left */
+    .project-toolbar .switch{
+        margin-inline-end: auto;
     }
 
     .project-counter{

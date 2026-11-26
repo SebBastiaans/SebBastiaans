@@ -90,7 +90,7 @@ A section between projects and contact ([`TechStack.svelte`](../src/lib/componen
   - The text of every `li` is in a `<span class="line">` with a transparent `color` and two backgrounds that are only painted inside the letters (`background-clip: text`): the dim text (15% of the text color) and on top the lit text, whose `background-size` grows from 0% to 100%.
   - The lit layer fades out at its right end (`--edge`, 1.5em), so the letters light up one by one instead of being cut in half.
   - The span is inline: when the text wraps, its background runs on over the next line as if all lines were one long line (`box-decoration-break: slice`). So the light goes to the end of a line and then continues on the next one.
-  - The items light up one after another, from top to bottom. All of them share one timeline, the scroll of the page (`scroll(root)`). The first `--read-distance` (40vh) of scrolling is split into `--lines` (7) equal steps. Every `li` has its place over both lists as `--i` (0 to 6, inline in the HTML) and lights up between `--i` and `--i + 1` steps, so an item only starts when the one above it is done. When you add or remove an item, change the `--i` numbers and `--lines`.
+  - The items light up one after another, from top to bottom. All of them share one timeline, the scroll of the page (`scroll(root)`). The first `--read-distance` (40vh) of scrolling is split into `--lines` (8) equal steps. Every `li` has its place over both lists as `--i` (0 to 7, inline in the HTML) and lights up between `--i` and `--i + 1` steps, so an item only starts when the one above it is done. When you add or remove an item, change the `--i` numbers and `--lines`.
   - Every item gets the same scroll distance, so a long item that wraps over 3 lines lights up faster per line than a short one.
   - Without support or with reduced motion the text is just visible in the normal color.
 
@@ -234,6 +234,7 @@ Four global classes in `app.css` are shared by the components, so their styles o
   - The knob is a `::before` as wide as one option: `(100% - padding) / --switch-options`. `--switch-options` is 2, or 3 when there is a third label (`:has(label:nth-of-type(3))`).
   - `translate: 100%` or `200%` moves the knob exactly one or two options to the right, when the second or third radio button is checked. With reduced motion it jumps instead of sliding.
   - The options are a grid with `grid-auto-columns: 1fr`, so every option is as wide as the widest one, and as wide as the knob.
+  - The knob and the options have a smaller rounding than the pill: `--switch-inner-radius` is `--radius-pill` minus the border and the padding. A rounded shape inside another one only follows it evenly when the inner radius is the outer radius minus the distance between them, otherwise the gap gets wider in the corners.
   - The radio buttons are invisible but still there, so the arrow keys and screen readers work as usual. The label shows the focus.
   - It's radio buttons and not a `role="switch"`: a switch is on or off, this is a choice between options.
 

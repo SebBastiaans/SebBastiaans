@@ -69,7 +69,7 @@ Without CSS and JS this is a plain list of links with images: everything works.
 
 The filter uses the global `.switch` class from `app.css`, the same as the animation switch of the musical text: one pill with the three options, and a knob that slides behind the chosen one (see [Conventions](README.md#conventions)). The radio input itself is invisible (`opacity: 0`) but still on the page, so the keyboard and screen readers keep using the native control. The label shows the focus ring with `:has(input:focus-visible)`. The switch is 44px high, the WCAG touch target size.
 
-The filter sits in `.project-toolbar` with `position: sticky`, so you can switch while scrolling through the projects. The same bar holds the counter (see JavaScript).
+The filter sits in `.project-toolbar` with `position: sticky`, so you can switch while scrolling through the projects. The same bar holds the counter (see JavaScript). When everything fits on one line, the "Pause videos" button and the counter are on the right: the filter has `margin-inline-end: auto`. On small screens they wrap to a second line and start on the left there. The margin is on the filter and not on the button, because then it stays behind on the first line when they wrap.
 
 ### Mobile first: only the image
 

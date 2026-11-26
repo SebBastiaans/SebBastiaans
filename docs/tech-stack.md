@@ -63,6 +63,19 @@ An item can have its own `shape`, which wins from the turn. It doesn't take a tu
 - When you add techniques, the number of cells changes and the bottom row can get ragged. Count the cells (square 4, wide 6, pill and tall 2, small 1) and pick a number of columns that the total (almost) fills, or change the order.
 - The shape is a `data-shape` attribute on the `li`, not a class: `.pill` is already the global round button in `app.css`.
 
+### Mobile: collapsed
+
+Below 600px (the width of the grid's div, a container query) the grid is long, so it starts collapsed:
+
+- The `ul` gets `.collapsed`: a `height` of 5.5 rows of cells and `overflow: clip`. Half a row is cut off and a `mask-image` fades the bottom out, so you can see there's more.
+- A round button in the primary color, with an arrow pointing down, sits on top of the fade. It opens the whole grid, and when the grid is open the arrow turns up (`rotate: 180deg`). The button has `aria-expanded`, `aria-controls` and a hidden text for screen readers.
+- Opening is animated with `interpolate-size: allow-keywords` (from a height to `height: auto`). Browsers without support just jump open. With reduced motion nothing animates.
+- **Slap**: when the grid opens, the tiles that were hidden get slapped onto the page one after another (`slapHiddenTiles()`, Web Animations API). Each comes in at 1.6 times its size, tilted 8 degrees (every other one the other way) and see-through. It speeds up towards the grid, hits it a bit too small (0.94) and tilted back, then settles. 400ms per tile, the next one starts 45ms later. Hidden means: the tile starts in the fade (below 55% of the collapsed grid) or lower. They go top to bottom and left to right, sorted by position, because with `grid-auto-flow: dense` the HTML order is different. With reduced motion there's no slap.
+- It only collapses after the JavaScript has loaded (`onMount`). Without JavaScript the whole grid is visible and there's no button.
+- From 600px the button is hidden and `.collapsed` does nothing.
+- 5.5 rows is the `--rows` variable in `TechStack.svelte`. Change it for more or less.
+- Every `.tile` is `position: relative`. That keeps the screen reader text (`.visually-hidden`, `position: absolute`) inside its tile. Otherwise that text belongs to an element higher up, `overflow: clip` doesn't cut it off, and the hidden tiles make the page longer, with an empty space at the bottom.
+
 ### Colors
 
 - Plain white tiles on the grid paper, without a border. A few tiles are filled with the primary color (the `filled` set in `TechStack.svelte`) and a few others have a border in the primary color (the `bordered` set), chosen so you don't see a pattern. The other tiles have a transparent border, so every tile is the same size.

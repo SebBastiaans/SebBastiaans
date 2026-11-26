@@ -13,18 +13,19 @@
     </picture>
 
     <!-- .line: the text of a list item lights up letter by letter on scroll, see the styles.
-         --i is the place of the item over both lists (0 to 6), so they light up one after another.
+         --i is the place of the item over both lists (0 to 7), so they light up one after another.
          Add or remove an item: change the numbers and --lines in the styles -->
     <ul class="intro">
-        <li style="--i: 0"><span class="line">Student Front-end development & Design</span></li>
+        <li style="--i: 0"><span class="line">Front-end development & Design</span></li>
         <li style="--i: 1"><span class="line">Utrecht, The Netherlands</span></li>
     </ul>
 
     <ul class="skills">
         <li style="--i: 3"><span class="line">Specializing in <span class="hint" data-tooltip="Try different view width's in your dev tools ;)">responsive</span>, accesible, performing, progressive enhanced websites</span></li>
         <li style="--i: 4"><span class="line">Understanding design, translating it to code</span></li>
-        <li style="--i: 5"><span class="line">Scrumming, communicating, collaborating</span></li>
-        <li style="--i: 6"><span class="line">Soon to be AI prompt whisperer</span></li>
+        <li style="--i: 5"><span class="line">Mobile first is the standard</span></li>
+        <li style="--i: 6"><span class="line">Scrumming, communicating, collaborating</span></li>
+        <li style="--i: 7"><span class="line">Using/creating AI rules, skills and tools</span></li>
     </ul>
 </div>
 
@@ -86,7 +87,7 @@ picture{
         .line{
             /* all items share one timeline: the scroll of the page. The first --read-distance of scrolling is
                split into equal parts, one per item, so an item only starts when the one above it is done */
-            --lines: 7;
+            --lines: 8;
             --read-distance: 40vh;
             --step: calc(var(--read-distance) / var(--lines));
             /* width of the soft edge of the light, about 2 letters */

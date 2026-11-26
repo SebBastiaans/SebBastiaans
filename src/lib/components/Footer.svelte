@@ -46,8 +46,6 @@
     display: flex;
     justify-content: flex-end;
     padding: 2rem var(--page-padding);
-    /* room for the fixed nav at the bottom of the screen */
-    margin-bottom: 2.8rem;
 }
 
 .to-dark,
