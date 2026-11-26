@@ -218,9 +218,6 @@
     .project-card{
         position: relative;
         display: grid;
-        /* settle a card in the middle of the screen when you stop scrolling near it */
-        scroll-snap-align: center;
-        /* timeline that runs while the card scrolls through the screen, used by the image and text */
         view-timeline: --project-card block;
 
         /* no box of its own, so the img inside is the grid item, just like the video */

@@ -37,7 +37,8 @@
 <style>
     .page-start{
         display: flex;
-        gap: 5rem;
+        /* grows with the screen, from 1rem on a 375px screen to 5rem on a 1440px screen */
+        gap: clamp(1rem, calc(1rem + (100vw - 375px) * 4rem / 1065px), 5rem);
         flex-direction: column;
         justify-content: space-between;
     }
