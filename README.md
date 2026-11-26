@@ -1,6 +1,6 @@
 # Hi, I'm Seb 👋
 
-Student Front-end Development & Design in Utrecht, The Netherlands.
+Front-end Development & Design in Utrecht, The Netherlands.
 
 I build responsive, accessible, fast and progressively enhanced websites. I like understanding a design and translating it into code, and I enjoy working in a team: scrumming, communicating, collaborating.
 
