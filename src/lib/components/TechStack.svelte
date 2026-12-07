@@ -39,7 +39,7 @@
             .map(({ tile }) => tile);
 
         hiddenTiles.forEach((tile, index) => {
-            // every other one tilts the other way, like the hover
+            // every other one tilts the other way
             const tilt = index % 2 ? 8 : -8;
             tile.animate([
                 // falling: faster and faster towards the grid
@@ -259,7 +259,8 @@ ul{
 }
 
 [data-shape="pill"]{
-    border-radius: 999px;
+    /* half a cell (the pill is one cell high) instead of 999px: then the hover can animate it smoothly */
+    border-radius: calc(var(--stack-cell) / 2);
     font-size: .875rem;
 
     svg,
@@ -281,22 +282,18 @@ ul{
     font-size: 1rem;
 }
 
-/* playful: a tile tilts a bit and grows on hover, every other one the other way.
-   with rotate and scale, every tile keeps its own place in the grid */
+/* hover: the corners change. A tile gets corners as round as half a cell, a pill gets the normal corners of a tile */
+.tile:hover{
+    border-radius: calc(var(--stack-cell) / 2);
+}
+
+[data-shape="pill"]:hover{
+    border-radius: 1.25rem;
+}
+
 @media (prefers-reduced-motion: no-preference) {
     .tile{
-        transition: rotate .2s, scale .2s;
-
-        &:hover{
-            /* above its neighbours while it's bigger (.tile is already position: relative) */
-            z-index: 1;
-            scale: 1.05;
-            rotate: -2deg;
-        }
-
-        &:nth-child(even):hover{
-            rotate: 2deg;
-        }
+        transition: border-radius .25s ease;
     }
 }
 </style>

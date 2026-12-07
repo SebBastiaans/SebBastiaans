@@ -84,7 +84,7 @@ Below 600px (the width of the grid's div, a container query) the grid is long, s
 
 ### Hover
 
-A tile tilts 2 degrees (every other one the other way) and grows to 1.05. With reduced motion nothing moves.
+The corners change: a tile gets corners as round as half a cell (`calc(var(--stack-cell) / 2)`), a pill gets the normal tile corners (`1.25rem`). A pill's own radius is half a cell instead of `999px`: it looks the same (a pill is one cell high), but now the transition animates smoothly instead of jumping at the end. Nothing tilts or grows, so the grid stays calm. With reduced motion the corners change without a transition.
 
 ### Screen readers
 
