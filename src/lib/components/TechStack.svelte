@@ -16,44 +16,8 @@
     let open = $state(false);
     onMount(() => enhanced = true);
 
-    let list;
-
     function toggle() {
-        if (!open) slapHiddenTiles();
         open = !open;
-    }
-
-    // when the grid opens, the tiles that were hidden get slapped onto the page one after another:
-    // they come in big, tilted and see-through, hit the grid and bounce back a bit
-    function slapHiddenTiles() {
-        if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-
-        // hidden: starts in the fade or below it (55% of the collapsed grid, the mask-image in the styles)
-        const grid = list.getBoundingClientRect();
-        const visibleUntil = grid.top + grid.height * .55;
-        const hiddenTiles = [...list.children]
-            .map(tile => ({ tile, box: tile.getBoundingClientRect() }))
-            .filter(({ box }) => box.top > visibleUntil)
-            // in the order you see them, top to bottom and left to right: with grid-auto-flow: dense the HTML order is different
-            .sort((a, b) => a.box.top - b.box.top || a.box.left - b.box.left)
-            .map(({ tile }) => tile);
-
-        hiddenTiles.forEach((tile, index) => {
-            // every other one tilts the other way
-            const tilt = index % 2 ? 8 : -8;
-            tile.animate([
-                // falling: faster and faster towards the grid
-                { scale: 1.6, rotate: `${tilt}deg`, opacity: 0, easing: 'cubic-bezier(.5, 0, .75, 0)' },
-                // the hit: a bit too small and tilted back, then it settles slowly
-                { scale: .94, rotate: `${tilt / -4}deg`, opacity: 1, offset: .6, easing: 'ease-out' },
-                { scale: 1, rotate: '0deg', opacity: 1 }
-            ], {
-                duration: 400,
-                delay: index * 45,
-                // during the delay the tile is still invisible, otherwise it shows and then jumps big
-                fill: 'backwards'
-            });
-        });
     }
 </script>
 
@@ -63,7 +27,7 @@
     <p class="tech-stack-intro">The bigger the tile, the better I know it.</p>
 
     <div class="tech-stack">
-        <ul id="tech-stack-list" bind:this={list} class:collapsed={enhanced && !open}>
+        <ul id="tech-stack-list" class:collapsed={enhanced && !open}>
             {#each items as { name, logo, svg, level, shape } (name)}
                 {@const [columns, rows] = shapeSpans[shape]}
                 <li class="tile" data-shape={shape} class:filled={filled.has(name)} class:bordered={bordered.has(name)}
