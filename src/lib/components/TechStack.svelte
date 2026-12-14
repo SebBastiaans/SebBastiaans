@@ -171,6 +171,7 @@ ul{
     /* no border, only the .bordered ones: a plain white tile on the grid paper is enough */
     border: 2px solid transparent;
     border-radius: 1.25rem;
+    corner-shape: squircle;
     background: var(--color-background);
     color: var(--color-text);
     font-family: inter, sans-serif;
