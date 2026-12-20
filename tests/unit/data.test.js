@@ -25,7 +25,7 @@ test("the squad page is the first one, in NodeJS", () => {
 })
 
 test("every technique has a level", () => {
-	assert.equal(techniques.length, 25)
+	assert.equal(techniques.length, 27)
 	assert.ok(techniques.every(({ level }) => levelLabels[level]))
 })
 
