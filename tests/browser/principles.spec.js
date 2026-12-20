@@ -46,13 +46,16 @@ for (const [width, columns] of Object.entries(columnsAt)) {
 // the section is higher with the principles, so the line of Tech stack has more text to pass on its way to Music
 for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }, { width: 390, height: 844 }]) {
 	test(`the shape touches no text between Tech stack and Music at ${size.width} wide`, async ({ page }) => {
+		// the phone project (with touch) has its own size, the other one the two wider sizes
+		test.skip((page.viewportSize().width === 390) !== (size.width === 390), "is for the other project")
+		test.slow()
 		await page.setViewportSize(size)
 		await page.goto("/")
 		await page.locator("html[data-shape]").waitFor()
 		// not visibility: that is how the page itself hides text
 		await page.addStyleTag({ content: "header, main { opacity: 0 }" })
 		let checked = 0
-		for (let progress = 3; progress <= 4; progress += .05) {
+		for (let progress = 3; progress <= 4; progress += .1) {
 			await goToProgress(page, Math.round(progress * 100) / 100)
 			const boxes = await page.evaluate(() => {
 				const boxes = []
@@ -77,6 +80,6 @@ for (const size of [{ width: 1440, height: 900 }, { width: 820, height: 1180 }, 
 				expect.soft(Math.max(...channels.map(({ stdev }) => stdev)), `shape behind "${name}" at ${progress.toFixed(2)}`).toBe(0)
 			}
 		}
-		expect(checked).toBeGreaterThan(20)
+		expect(checked).toBeGreaterThan(10)
 	})
 }

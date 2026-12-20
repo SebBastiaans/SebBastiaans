@@ -84,7 +84,7 @@ export const expectPlainList = async page => {
 	for (const [media, section] of widths) expect(media).toBeGreaterThan(section * .7)
 	const tops = []
 	for (const project of await page.locator(".project").all()) {
-		await expect(project.locator("img")).toBeVisible()
+		await expect(project.locator(".project-media img")).toBeVisible()
 		await expect(project.getByRole("heading", { level: 3 })).toBeVisible()
 		for (const text of await project.locator(".project-text p").all()) await expect(text).toBeVisible()
 		await expect(project.getByRole("link", { name: /^GitHub/ })).toBeVisible()

@@ -229,7 +229,9 @@ html[data-shape="running"] section + section {
 				max-width: 10rem;
 			}
 
-			html[data-shape="running"]:not([data-project]) .project-preview {
+			/* like the images of the projects, they wait until the shape is at Work. And not while the blob is on its way
+			   back from a project: the name has the focus again, but the blob and the image are not in place yet. */
+			html[data-shape="running"][data-images]:not([data-project], :has(.shape:not([data-open="0"]))) .project-preview {
 				display: block;
 				position: absolute;
 				top: anchor(center);
@@ -241,7 +243,7 @@ html[data-shape="running"] section + section {
 				translate: var(--preview-shift) -50%;
 			}
 
-			html[data-shape="running"] .branch[data-side="left"] + .project-preview {
+			html[data-shape="running"] .branch[data-side="left"] ~ .project-preview {
 				--preview-shift: 8px;
 				right: anchor(left);
 				left: 0;
@@ -249,7 +251,7 @@ html[data-shape="running"] section + section {
 				margin-right: 0.25rem;
 			}
 
-			html[data-shape="running"] .branch[data-side="right"] + .project-preview {
+			html[data-shape="running"] .branch[data-side="right"] ~ .project-preview {
 				--preview-shift: -8px;
 				left: anchor(right);
 				right: 0;
@@ -257,7 +259,7 @@ html[data-shape="running"] section + section {
 				margin-left: 0.25rem;
 			}
 
-			html[data-shape="running"]:not([data-project]) .branch:is(:hover, :focus-visible) + .project-preview {
+			html[data-shape="running"]:not([data-project]) .branch:is(:hover, :focus-visible) ~ .project-preview {
 				visibility: visible;
 				opacity: 1;
 				translate: 0 -50%;
@@ -265,7 +267,7 @@ html[data-shape="running"] section + section {
 
 			/* only coming is slow: when the mouse goes on to another name, this one is gone at once */
 			@media (prefers-reduced-motion: no-preference) {
-				html[data-shape="running"] .branch:is(:hover, :focus-visible) + .project-preview {
+				html[data-shape="running"] .branch:is(:hover, :focus-visible) ~ .project-preview {
 					transition: opacity 0.2s, translate 0.2s;
 				}
 			}

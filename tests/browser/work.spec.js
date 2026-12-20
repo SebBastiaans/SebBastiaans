@@ -1108,7 +1108,7 @@ test.describe("previews", () => {
 		await openWork(page)
 		await expect(getPreviews(page)).toHaveCount(4)
 		await expect(getPreviews(page).first()).toHaveAttribute("aria-hidden", "true")
-		await expect(page.locator(".branch + .project-preview")).toHaveCount(4)
+		await expect(page.locator(".branch ~ .project-preview")).toHaveCount(4)
 		const { width, height } = page.viewportSize()
 		const blob = await page.locator(".blob").boundingBox()
 		for (const [index, { image, title }] of projects.entries()) {
@@ -1130,7 +1130,7 @@ test.describe("previews", () => {
 			expect(Math.abs(box.y + box.height / 2 - (name.y + name.height / 2))).toBeLessThan(2)
 			const covered = [
 				...await getTextBoxes(page),
-				...await page.locator(".my-world, .scroll-line, header :is(a, button)").evaluateAll(items => items.map(item => {
+				...await page.locator(".my-world, .scroll-line, header :is(a, button)").evaluateAll(items => items.filter(item => item.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(item => {
 					const { x, y, width, height } = item.getBoundingClientRect()
 					return { name: item.className || item.tagName, x, y, width, height }
 				}))
