@@ -5,8 +5,10 @@ node_modules
 .vercel
 .netlify
 .wrangler
-/.svelte-kit
-/build
+/dist
+/.astro
+/test-results
+/playwright-report
 
 # OS
 .DS_Store
@@ -17,10 +19,6 @@ Thumbs.db
 .env.*
 !.env.example
 !.env.test
-
-# Vite
-vite.config.js.timestamp-*
-vite.config.ts.timestamp-*
 
 # Claude tooling (mockups, browser logs, plan progress)
 .superpowers/

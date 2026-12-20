@@ -1,0 +1,28 @@
+---
+import "../styles/global.css"
+
+const { title, description } = Astro.props
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<link rel="icon" href="/favicon.png" />
+		<script is:inline>
+			// Sets the theme chosen with the toggle before the page is drawn, so it doesn't flash in the wrong colors.
+			// try/catch: localStorage can be blocked, then the device setting is used.
+			try {
+				const theme = localStorage.getItem("theme")
+				if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme
+			} catch {}
+		</script>
+	</head>
+	<body>
+		<canvas class="shape" aria-hidden="true" hidden></canvas>
+		<slot />
+	</body>
+</html>
