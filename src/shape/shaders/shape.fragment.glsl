@@ -4,6 +4,7 @@ in vec3 vPosition;
 in vec3 vNormal;
 in vec2 vUv;
 in float vPointed;
+in float vArrived;
 in float vShift;
 uniform vec3 uColor;
 uniform vec4 uMaterial; // gloss, weave, picture, sheen
@@ -121,6 +122,8 @@ vec3 cyberGlobe(vec3 n, vec3 v, vec4 dots) {
 }
 
 void main() {
+	// the picture comes with the points that arrive on the panel, so the branch that goes first shows it first
+	float picture = uMaterial.z > 0. ? vArrived : 0.;
 	vec3 v = normalize(-vPosition);
 	vec3 n = normalize(vNormal);
 	float inside = step(dot(n, v), 0.);
@@ -131,9 +134,9 @@ void main() {
 	float weave = (sin(w.x * 6.283) * sin(w.y * 6.283)) * visible * uMaterial.y;
 
 	// the branch of the project that is pointed at is green, up to the ball in the middle
-	vec3 base = mix(uColor, uAccent, smoothstep(.02, .5, vPointed));
+	vec3 base = mix(uColor, uAccent, smoothstep(.02, .5, vPointed) * (1. - picture));
 	// -.5: a bit sharper, like the browser shows the same image
-	if (uHasPicture) base = mix(base, texture(uPicture, vUv, -.5).rgb, uMaterial.z * (1. - inside));
+	if (uHasPicture) base = mix(base, texture(uPicture, vUv, -.5).rgb, picture * (1. - inside));
 	base *= 1. + weave * .16;
 	vec4 dots = globeDots();
 	base *= 1. - .45 * dots.x;
@@ -142,7 +145,7 @@ void main() {
 	float light = pow(clamp((dot(n, l) + .4) / 1.4, 0., 1.), 1.3);
 	float ambient = mix(.56, .68, n.y * .5 + .5);
 	// no light on the picture, so it looks the same as the image of the page
-	vec3 c = base * mix(ambient + light * .46, 1., uMaterial.z);
+	vec3 c = base * mix(ambient + light * .46, 1., picture);
 
 	float edge = pow(1. - max(dot(n, v), 0.), 4.);
 	c += base * uMaterial.w * pow(1. - max(dot(n, v), 0.), 2.) * .55;

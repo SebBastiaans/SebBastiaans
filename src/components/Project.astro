@@ -63,6 +63,8 @@ const detailsId = `project-${slug}`
 	.project-media {
 		display: grid;
 		width: min(100%, 70rem);
+		/* also before the image is there */
+		aspect-ratio: var(--ratio);
 	}
 
 	/* image and video share one cell */
@@ -74,7 +76,8 @@ const detailsId = `project-${slug}`
 	.project-media video {
 		width: 100%;
 		height: 100%;
-		object-fit: cover;
+		/* not cover: the browser then moves the video up to a pixel, and the shape has to fit exactly */
+		object-fit: fill;
 		/* only visible in an opened project, see global.css: after a lost context its last frame would cover the image */
 		visibility: hidden;
 	}
@@ -82,7 +85,7 @@ const detailsId = `project-${slug}`
 	.project-media :global(img) {
 		display: block;
 		width: 100%;
-		height: auto;
+		height: 100%;
 	}
 
 	/* the image and not a frame of the video, also when the setting changes halfway */

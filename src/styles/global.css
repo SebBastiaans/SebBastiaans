@@ -98,9 +98,25 @@ html[data-shape="running"] section + section {
 		visibility: hidden;
 	}
 
-	/* the opened project is in the place of the blob. Not display: none, the canvas has to keep its size */
-	html[data-project] .shape {
+	/* the image of the opened project is in charge. Not display: none, the canvas has to keep its size */
+	html[data-landed] .shape {
 		visibility: hidden;
+	}
+
+	/* until then the shape is on its way to that image */
+	html[data-opening] .project-media {
+		opacity: 0;
+	}
+
+	/* the images start to load when the shape is at Work: a lazy image without a box doesn't load */
+	html[data-shape="running"]:not([data-images]) .project-media img {
+		display: none;
+	}
+
+	/* when the image fails or is late: the shape in its own color, see panel in stops.js, with the alt text on it */
+	html[data-shape="running"] .project-media {
+		background: light-dark(#dcdeda, #b9bfba);
+		color: #262a29;
 	}
 
 	/* Work with the shape: the blob and the four projects share one place, so opening one never changes the height */
@@ -152,6 +168,22 @@ html[data-shape="running"] section + section {
 
 	html[data-project] .branch {
 		visibility: hidden;
+		opacity: 0;
+	}
+
+	html[data-shape="running"] .branch[aria-expanded="false"] + .project-details :is(.project-text, .project-close) {
+		opacity: 0;
+	}
+
+	/* the text comes when the shape has left its place, and so do the names when a project closes. Leaving is at once */
+	@media (prefers-reduced-motion: no-preference) {
+		html[data-shape="running"] .branch[aria-expanded="true"] + .project-details :is(.project-text, .project-close) {
+			transition: opacity 0.3s 0.45s;
+		}
+
+		html[data-shape="running"]:not([data-project]) .branch {
+			transition: opacity 0.2s 0.35s;
+		}
 	}
 }
 

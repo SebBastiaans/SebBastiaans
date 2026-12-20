@@ -4,7 +4,7 @@ const DOUBLE_TAP = { time: 500, distance: 40 }
 // The projects in the Work section while the shape runs: a button at every branch, and one project at a time that is
 // shown in the place of the blob. Without the shape they are a plain list, without buttons.
 // onChange runs after a project is opened or closed, not after reset(). The listeners stop with the signal, reset() brings
-// back the list.
+// back the list. play() is for when the project is in its place, rewind() for when the blob is back.
 export function createProjects({ signal, onChange }) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -27,7 +27,7 @@ export function createProjects({ signal, onChange }) {
 		for (const { button, closeButton } of projects) button.hidden = closeButton.hidden = !isShown
 	}
 
-	function playVideo() {
+	function play() {
 		const video = projects[open]?.video
 		if (!video) return
 		if (reducedMotion.matches) return video.pause()
@@ -35,15 +35,24 @@ export function createProjects({ signal, onChange }) {
 		video.play().catch(() => {})
 	}
 
+	// back to the start, when nobody sees it
+	function rewind() {
+		for (const { video } of projects) if (video?.currentTime) video.currentTime = 0
+	}
+
 	function show(index) {
-		const { slug, button, title, video } = projects[index]
+		const { slug, button, title } = projects[index]
 		open = index
 		root.dataset.project = slug
+		loadImages()
 		button.ariaExpanded = true
 		title.focus({ preventScroll: true })
-		if (video) video.currentTime = 0
-		playVideo()
 		onChange()
+	}
+
+	// the images wait in the page until this, see global.css
+	function loadImages() {
+		root.toggleAttribute("data-images", true)
 	}
 
 	// A project opens in the place of the buttons, so the second tap of a double tap would follow a link of it.
@@ -82,6 +91,7 @@ export function createProjects({ signal, onChange }) {
 	// back to the page without the shape, which has to be there already: a title that is hidden can't take the focus
 	function reset() {
 		if (open !== null) hide(false)
+		rewind()
 		const focused = projects.find(({ button, closeButton }) => [button, closeButton].includes(document.activeElement))
 		focused?.title.focus({ preventScroll: true })
 		toggleButtons(false)
@@ -102,7 +112,7 @@ export function createProjects({ signal, onChange }) {
 	document.addEventListener("keydown", event => {
 		if (event.key === "Escape" && open !== null) closeAndReturn()
 	}, { signal })
-	reducedMotion.addEventListener("change", playVideo, { signal })
+	reducedMotion.addEventListener("change", play, { signal })
 
-	return { getOpen: () => open, close, reset }
+	return { getOpen: () => open, close, reset, play, rewind, loadImages }
 }

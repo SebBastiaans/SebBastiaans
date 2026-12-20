@@ -27,6 +27,12 @@ const music = {
 	color: { light: "#3a645c", dark: "#4f8278" }, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
 }
 
+// what the blob becomes when a project opens: flat, without light on it, so it looks the same as the image of the page.
+// Without an image it has its own color, which is also the background of .project-media in global.css.
+export const panel = {
+	form: "panel", turn: [0, 0], follow: 0, color: intro.color, material: [0, 0, 1, 0], shadow: 0, floor: intro.floor, globe: 0
+}
+
 export const stops = [
 	intro,
 	{ ...intro, name: "about", at: [-.44, 0], size: .8, fit: .4, passing: {

@@ -2,12 +2,13 @@ import { test, expect } from "@playwright/test"
 import sharp from "sharp"
 import { projects } from "../../src/data/projects.js"
 import { branches, BRANCH_END } from "../../src/shape/branches.js"
-import { collectErrors, expectPlainList, goTo, goToProgress, goToProgressWithoutMotion } from "./go-to.js"
+import { collectErrors, expectPlainList, goTo, goToProgress, goToProgressWithoutMotion, names } from "./go-to.js"
 
 const WORK = 2
 
 const getButton = (page, index) => page.locator(".branch").nth(index)
 const getDetails = (page, index) => page.locator(".project-details").nth(index)
+const getMedia = (page, index) => getDetails(page, index).locator(".project-media")
 const getTitle = (page, index) => getDetails(page, index).locator("h3")
 const getClose = (page, index) => getDetails(page, index).getByRole("button", { name: "Close" })
 const getHeight = page => page.evaluate(() => document.documentElement.scrollHeight)
@@ -26,7 +27,14 @@ const expectOpen = async (page, index) => {
 	await expect(getButton(page, index)).toHaveAttribute("aria-expanded", "true")
 	for (let other = 0; other < 4; other++) await expect(getDetails(page, other)).toBeVisible({ visible: other === index })
 	await expect(getTitle(page, index)).toBeFocused()
+	await expectLanded(page, index)
+}
+
+// the image of the page is in charge
+const expectLanded = async (page, index) => {
+	await expect(page.locator("html")).toHaveAttribute("data-landed")
 	await expect(page.locator(".shape")).toBeHidden()
+	await expect(getMedia(page, index)).toHaveCSS("opacity", "1")
 }
 
 const expectClosed = async page => {
@@ -37,6 +45,8 @@ const expectClosed = async page => {
 		await expect(getButton(page, index)).toBeVisible()
 	}
 	await expect(page.locator(".shape")).toBeVisible()
+	await expect(page.locator(".shape")).toHaveAttribute("data-open", "0")
+	await expect(page.locator("html")).not.toHaveAttribute("data-landed")
 }
 
 // keeps the values that the shape is drawn with
@@ -240,6 +250,8 @@ for (const [index, { title }] of projects.entries()) {
 			await expectOpen(page, index)
 			expect(await getHeight(page)).toBe(height)
 			await close()
+			// not waiting for the end of the animation
+			await expect(getButton(page, index)).toBeFocused()
 			await expectClosed(page)
 			// the next way starts from here, with Enter
 			await expect(getButton(page, index)).toBeFocused()
@@ -292,6 +304,7 @@ test("only the video of the open project plays, from the start", async ({ page }
 		await video.evaluate(item => item.currentTime = item.duration / 2)
 		await page.keyboard.press("Escape")
 		expect(await allPaused(page)).toBe(true)
+		await expectClosed(page)
 		await getButton(page, index).click()
 		expect(await video.evaluate(item => item.currentTime < item.duration / 4)).toBe(true)
 		await page.keyboard.press("Escape")
@@ -440,6 +453,7 @@ test("draws and uploads nothing while a project is open", async ({ page }) => {
 	const getCalls = () => page.evaluate(() => window.calls)
 	await openWork(page)
 	await getButton(page, 3).click()
+	await expectOpen(page, 3)
 	const before = await getCalls()
 	// keeps the loop of the shape running, while a video plays
 	await page.evaluate(async () => {
@@ -453,7 +467,8 @@ test("draws and uploads nothing while a project is open", async ({ page }) => {
 	await expect.poll(getCalls).toBeGreaterThan(before)
 })
 
-test("works when an image fails", async ({ page }) => {
+test("works when an image fails, in the color of the shape", async ({ page }) => {
+	await page.emulateMedia({ colorScheme: "light" })
 	const errors = []
 	page.on("pageerror", error => errors.push(error.message))
 	await page.route(/team-squad-page/, route => route.abort())
@@ -461,10 +476,359 @@ test("works when an image fails", async ({ page }) => {
 	await getButton(page, 1).click()
 	await expectOpen(page, 1)
 	// the place of the image stays as big as it was
-	const { width, height } = await getDetails(page, 1).locator(".project-media").boundingBox()
+	const { x, y, width, height } = await getMedia(page, 1).boundingBox()
 	expect(Math.abs(width / height - 2880 / 1982)).toBeLessThan(.02)
+	// the color of the panel in stops.js, #dcdeda
+	const place = { x: x + width * .8, y: y + height * .8 }
+	expect(await readColor(page, place)).toEqual([0xdc, 0xde, 0xda])
 	await expect(getDetails(page, 1).getByRole("link", { name: "Visit site" })).toBeVisible()
 	expect(errors).toEqual([])
+})
+
+// Stops the clock of the page: after hold() a frame is only drawn by step(), which is done when it is on the screen.
+const controlFrames = page => page.addInitScript(() => {
+	const request = window.requestAnimationFrame.bind(window)
+	let waiting = []
+	let now = null
+	const cancel = window.cancelAnimationFrame.bind(window)
+	let lastId = -1
+	// negative ids: never the one of a real frame
+	window.requestAnimationFrame = callback => {
+		if (now === null) return request(callback)
+		waiting.push({ id: --lastId, callback })
+		return lastId
+	}
+	window.cancelAnimationFrame = id => {
+		waiting = waiting.filter(item => item.id !== id)
+		cancel(id)
+	}
+	window.hold = () => new Promise(resolve => request(time => {
+		now = time
+		// the last frame that was already asked for
+		request(resolve)
+	}))
+	window.release = () => {
+		now = null
+		waiting.splice(0).forEach(({ callback }) => request(callback))
+	}
+	window.step = milliseconds => new Promise(resolve => request(() => {
+		now += milliseconds
+		const callbacks = waiting
+		waiting = []
+		for (const { callback } of callbacks) callback(now)
+		request(() => request(resolve))
+	}))
+})
+const hold = page => page.evaluate(() => window.hold())
+const step = (page, milliseconds = 1000 / 60) => page.evaluate(time => window.step(time), milliseconds)
+const isLanded = page => page.evaluate(() => "landed" in document.documentElement.dataset)
+
+// the box of the drawn panel and the one of the image in the page, in pixels: left, top, width, height
+const getPanelAndImage = (page, index) => getMedia(page, index).evaluate(media => {
+	const { uOffset: [x, y], uScale, uPanelHeight, uMix } = window.uniforms
+	const canvas = document.querySelector(".shape")
+	// the camera of renderer.js: 6 away, with a view of 35 degrees. The panel is 2.4 wide.
+	const pixels = canvas.clientHeight / 2 / (6 * Math.tan(17.5 * Math.PI / 180))
+	const [width, height] = [2.4 * uScale * pixels, uPanelHeight * uScale * pixels]
+	const box = media.getBoundingClientRect()
+	return {
+		mix: uMix,
+		panel: [canvas.clientWidth / 2 + x * pixels - width / 2, canvas.clientHeight / 2 - y * pixels - height / 2, width, height],
+		image: [box.left, box.top, box.width, box.height]
+	}
+})
+
+const expectOnImage = async (page, index) => {
+	const { mix, panel, image } = await getPanelAndImage(page, index)
+	expect(mix).toBe(1)
+	panel.forEach((value, side) => expect(Math.abs(value - image[side]), JSON.stringify({ panel, image })).toBeLessThanOrEqual(1))
+}
+
+// the image of the project as it is on the screen, without the pixels at its sides
+const readMedia = async (page, index) => {
+	const { x, y, width, height } = await getMedia(page, index).boundingBox()
+	const clip = { x: Math.ceil(x) + 1, y: Math.ceil(y) + 1, width: Math.floor(width) - 3, height: Math.floor(height) - 3 }
+	return sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer()
+}
+
+// the part of the values that differs visibly
+const compare = (before, after) => {
+	expect(after.length).toBe(before.length)
+	return before.reduce((count, value, index) => count + (Math.abs(value - after[index]) > 25 ? 1 : 0), 0) / before.length
+}
+
+// a frame of the video that doesn't change anymore, halfway
+const freezeVideo = video => video.evaluate(async item => {
+	item.play = async () => {}
+	item.pause()
+	const seeked = new Promise(resolve => item.addEventListener("seeked", resolve, { once: true }))
+	item.currentTime = item.duration / 2
+	await seeked
+})
+
+for (const [index, { title }] of projects.entries()) {
+	test(`lands exactly on the image of ${title}, and leaves from it`, async ({ page }) => {
+		// the image, also in a project with a video
+		await page.route("**/*.mp4", route => route.abort())
+		await recordUniforms(page)
+		await controlFrames(page)
+		await openWork(page)
+		const image = getMedia(page, index).locator("img")
+		await expect.poll(() => image.evaluate(item => item.complete && item.naturalWidth)).toBeGreaterThan(0)
+		await hold(page)
+		await getButton(page, index).evaluate(button => button.click())
+		let before
+		for (let count = 0; !await isLanded(page); count++) {
+			expect(count).toBeLessThan(60)
+			before = { ...await getPanelAndImage(page, index), amount: await page.locator(".shape").getAttribute("data-open") }
+			// only the last frames can be the one before the landing
+			if (before.amount > .97) before.pixels = await readMedia(page, index)
+			await step(page)
+		}
+		// the last frame that was on the screen
+		before.panel.forEach((value, side) => expect(Math.abs(value - before.image[side]), JSON.stringify(before.panel)).toBeLessThanOrEqual(1))
+		const landed = await readMedia(page, index)
+		expect(compare(before.pixels, landed)).toBeLessThanOrEqual(.03)
+
+		await page.keyboard.press("Escape")
+		await step(page)
+		expect(await isLanded(page)).toBe(false)
+		await expect(page.locator(".shape")).toBeVisible()
+		await expectOnImage(page, index)
+		expect(compare(landed, await readMedia(page, index))).toBeLessThanOrEqual(.03)
+	})
+
+	test(`the branch of ${title} goes first`, async ({ page }) => {
+		await recordUniforms(page)
+		await controlFrames(page)
+		await openWork(page)
+		expect(await page.evaluate(() => window.uniforms.uFirst)).toEqual([0, 0, 0])
+		await hold(page)
+		await getButton(page, index).evaluate(button => button.click())
+		await step(page)
+		await step(page)
+		const [x, y] = await page.evaluate(() => window.uniforms.uFirst)
+		expect(x).toBeCloseTo(branches[index].x)
+		expect(y).toBeCloseTo(branches[index].y)
+	})
+}
+
+test("takes over the frame of the video, and starts again after that", async ({ page }) => {
+	await recordUniforms(page)
+	await controlFrames(page)
+	await openWork(page)
+	for (const index of [2, 3]) {
+		const video = getMedia(page, index).locator("video")
+		await getButton(page, index).click()
+		await expect.poll(() => isPlaying(video)).toBe(true)
+		// a video fills the place of its image, so another ratio would stretch it
+		const ratio = await video.evaluate(item => item.videoWidth / item.videoHeight / (item.clientWidth / item.clientHeight))
+		expect(Math.abs(ratio - 1)).toBeLessThan(.01)
+		await freezeVideo(video)
+		await hold(page)
+		await step(page)
+		const shown = await readMedia(page, index)
+		await page.keyboard.press("Escape")
+		await step(page)
+		expect(await isLanded(page)).toBe(false)
+		await expectOnImage(page, index)
+		expect(compare(shown, await readMedia(page, index))).toBeLessThanOrEqual(.03)
+		// the video waits at that frame while the shape shows it
+		expect(await video.evaluate(item => item.currentTime > item.duration / 4)).toBe(true)
+		// a visitor who changes their mind gets the same frame back
+		await getButton(page, index).evaluate(button => button.click())
+		for (let count = 0; !await isLanded(page); count++) {
+			expect(count).toBeLessThan(60)
+			await step(page)
+		}
+		expect(compare(shown, await readMedia(page, index))).toBeLessThanOrEqual(.03)
+		await page.keyboard.press("Escape")
+		for (let count = 0; count < 40; count++) await step(page)
+		await expectClosed(page)
+		await expect.poll(() => video.evaluate(item => item.currentTime)).toBe(0)
+		await page.evaluate(() => window.release())
+	}
+})
+
+// the place and width of the shape in every frame until it is done, as a part of the screen
+const recordFrames = (page, isDone) => page.evaluate(async isDone => {
+	const canvas = document.querySelector(".shape")
+	const pixels = canvas.clientHeight / 2 / (6 * Math.tan(17.5 * Math.PI / 180))
+	const frames = []
+	while (true) {
+		const { uOffset: [x, y], uScale, uMix, uFirst } = window.uniforms
+		// the blob is 3 wide and the panel 2.4. Without a first branch it is the blob at rest.
+		const width = uScale * (uFirst.some(Boolean) ? 3 + (2.4 - 3) * uMix : 3)
+		frames.push([x * pixels / innerWidth, y * pixels / innerHeight, width * pixels / innerWidth])
+		if (isDone === ("landed" in document.documentElement.dataset) && (isDone || canvas.dataset.open === "0")) return frames
+		await new Promise(requestAnimationFrame)
+	}
+}, isDone)
+
+for (const index of [0, 3]) {
+	test(`never jumps while ${projects[index].title} opens and closes`, async ({ page }) => {
+		await recordUniforms(page)
+		await openWork(page)
+		for (const isOpening of [true, false]) {
+			const recording = recordFrames(page, isOpening)
+			await (isOpening ? getButton(page, index).evaluate(button => button.click()) : page.keyboard.press("Escape"))
+			const frames = await recording
+			expect(frames.length).toBeGreaterThan(8)
+			for (let frame = 1; frame < frames.length; frame++) {
+				frames[frame].forEach((value, part) => expect(Math.abs(value - frames[frame - 1][part])).toBeLessThanOrEqual(.12))
+			}
+			if (isOpening) await expectOnImage(page, index)
+		}
+	})
+}
+
+// the lowest and highest progress the shape has while a project isn't completely closed
+const recordProgress = page => page.evaluate(() => {
+	const { dataset } = document.querySelector(".shape")
+	window.progresses = []
+	const record = () => {
+		if (Number(dataset.open) > 0) window.progresses.push(Number(dataset.progress))
+		requestAnimationFrame(record)
+	}
+	record()
+})
+
+const waitForAmount = (page, amount) =>
+	page.waitForFunction(amount => Number(document.querySelector(".shape").dataset.open) >= amount, amount)
+
+for (const [moment, amount] of [["fully open", 1], ["halfway open", .3]]) {
+	for (const [way, name, leave] of [
+		["when the visitor scrolls away", "stack", page => goTo(page, "stack")],
+		["after a link in the header", "contact", page =>
+			page.getByRole("banner").getByRole("link", { name: "Contact" }).evaluate(link => link.click())]
+	]) {
+		test(`closes ${way}, ${moment}`, async ({ page }) => {
+			await openWork(page)
+			await recordProgress(page)
+			await getButton(page, 3).evaluate(button => button.click())
+			await waitForAmount(page, amount)
+			await leave(page)
+			await expectClosed(page)
+			expect(await allPaused(page)).toBe(true)
+			await page.waitForFunction(goal => {
+				const { resting, progress } = document.querySelector(".shape").dataset
+				return resting === "true" && Math.abs(progress - goal) < .3
+			}, names.indexOf(name))
+			const progresses = await page.evaluate(() => window.progresses)
+			expect(progresses.length).toBeGreaterThan(5)
+			expect(Math.min(...progresses)).toBeGreaterThanOrEqual(WORK - .2001)
+			expect(Math.max(...progresses)).toBeLessThanOrEqual(WORK + .2001)
+		})
+	}
+}
+
+for (const endsOpen of [false, true]) {
+	test(`ends ${endsOpen ? "open" : "closed"} after quick presses`, async ({ page }) => {
+		await openWork(page)
+		await page.evaluate(async endsOpen => {
+			const press = () => document.querySelectorAll(".branch")[2].click()
+			for (let count = 0; count < 5; count++) {
+				press()
+				await new Promise(resolve => setTimeout(resolve, 45))
+				document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
+				await new Promise(resolve => setTimeout(resolve, 45))
+			}
+			if (endsOpen) press()
+		}, endsOpen)
+		if (endsOpen) {
+			await expectOpen(page, 2)
+			await expect.poll(() => isPlaying(getMedia(page, 2).locator("video"))).toBe(true)
+		} else {
+			await expect(getButton(page, 2)).toBeFocused()
+			await expectClosed(page)
+			expect(await allPaused(page)).toBe(true)
+		}
+	})
+}
+
+test("stays on the image after resizing, open or halfway open", async ({ page }) => {
+	await recordUniforms(page)
+	await controlFrames(page)
+	await openWork(page)
+	await hold(page)
+	await getButton(page, 1).evaluate(button => button.click())
+	for (let count = 0; count < 20; count++) await step(page)
+	expect(await isLanded(page)).toBe(false)
+	await page.setViewportSize({ width: 700, height: 900 })
+	for (let count = 0; count < 45; count++) await step(page)
+	expect(await isLanded(page)).toBe(true)
+	await expectOnImage(page, 1)
+	await page.setViewportSize({ width: 1000, height: 740 })
+	await step(page)
+	expect(await isLanded(page)).toBe(true)
+	await page.keyboard.press("Escape")
+	await step(page)
+	await expectOnImage(page, 1)
+})
+
+// after a pause the browser can give the first frame the time of the last one
+test("closes when no time has passed in the first frame", async ({ page }) => {
+	await controlFrames(page)
+	await openWork(page)
+	await getButton(page, 0).click()
+	await expectOpen(page, 0)
+	await hold(page)
+	// the time of the last drawn frame is the one of this clock from here on
+	await page.evaluate(() => dispatchEvent(new Event("scroll")))
+	await step(page, 0)
+	await page.keyboard.press("Escape")
+	await step(page, 0)
+	expect(await isLanded(page)).toBe(false)
+	await page.evaluate(() => window.release())
+	await expectClosed(page)
+})
+
+test("another project waits until the first one is closed", async ({ page }) => {
+	await openWork(page)
+	await getButton(page, 0).click()
+	await expectOpen(page, 0)
+	await page.keyboard.press("Escape")
+	await getButton(page, 3).evaluate(button => button.click())
+	await expectOpen(page, 3)
+})
+
+test("stops drawing while a project is open and at rest", async ({ page }) => {
+	await page.addInitScript(() => {
+		window.askedFrames = 0
+		const request = window.requestAnimationFrame
+		window.requestAnimationFrame = callback => {
+			window.askedFrames++
+			return request.call(window, callback)
+		}
+	})
+	await openWork(page)
+	await getButton(page, 0).click()
+	await expectOpen(page, 0)
+	// the frames that were asked for before the landing are over
+	const count = () => page.evaluate(() => new Promise(resolve => {
+		const before = window.askedFrames
+		setTimeout(() => resolve(window.askedFrames - before), 250)
+	}))
+	await expect.poll(count).toBe(0)
+	await page.keyboard.press("Escape")
+	await expect.poll(count).toBeGreaterThan(5)
+})
+
+test("loads the images when the shape rests at Work, not before", async ({ page }) => {
+	const requested = new Set()
+	page.on("request", request => {
+		const name = projects.map(({ image }) => image.replace(".png", "")).find(name => request.url().includes(`/${name}.`))
+		if (name && request.resourceType() === "image") requested.add(name)
+	})
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	// before the shape runs the page is short, and the browser may already load images that are near the screen
+	const before = [...requested]
+	expect(before.length).toBeLessThan(4)
+	await goToProgress(page, 1.6)
+	expect([...requested]).toEqual(before)
+	await goTo(page, "work")
+	await expect.poll(() => requested.size).toBe(4)
 })
 
 test("opens a project when nothing is ever drawn", async ({ page }) => {
@@ -472,7 +836,10 @@ test("opens a project when nothing is ever drawn", async ({ page }) => {
 	await page.goto("/")
 	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
 	await getButton(page, 0).click()
-	await expectOpen(page, 0)
+	await expect(getDetails(page, 0)).toBeVisible()
+	await expect(getTitle(page, 0)).toBeFocused()
+	await expect(getMedia(page, 0)).toHaveCSS("opacity", "1")
+	await expect.poll(() => getMedia(page, 0).locator("img").evaluate(image => image.naturalWidth)).toBeGreaterThan(0)
 })
 
 test("shows all four projects on paper, closed or open", async ({ page }) => {
@@ -488,6 +855,27 @@ test("shows all four projects on paper, closed or open", async ({ page }) => {
 })
 
 // what has the focus when the context is lost, and what has it after that and after the restore
+test("is the plain list after a lost context with a project halfway open", async ({ page }) => {
+	await controlFrames(page)
+	await openWork(page)
+	await hold(page)
+	await getButton(page, 1).evaluate(button => button.click())
+	for (let count = 0; count < 20; count++) await step(page)
+	expect(await isLanded(page)).toBe(false)
+	await page.evaluate(() => {
+		window.contextLoser = document.querySelector(".shape").getContext("webgl2").getExtension("WEBGL_lose_context")
+		window.contextLoser.loseContext()
+	})
+	await expect(page.locator("html")).not.toHaveAttribute("data-shape")
+	await page.evaluate(() => window.release())
+	await expectPlainList(page)
+	for (let index = 0; index < 4; index++) await expect(getMedia(page, index)).toHaveCSS("opacity", "1")
+	await page.evaluate(() => window.contextLoser.restoreContext())
+	await expectClosed(page)
+	await page.keyboard.press("Enter")
+	await expectOpen(page, 1)
+})
+
 for (const [place, getFocused] of [["title", getTitle], ["close button", getClose]]) {
 	test(`is the plain list after a lost context with a project open and the focus on the ${place}`, async ({ page }) => {
 		const errors = collectErrors(page)

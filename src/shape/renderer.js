@@ -56,7 +56,7 @@ export function createRenderer(canvas, isNarrow) {
 		])
 	}
 
-	// source: an image, video or canvas to show on the panel, or null for its own color
+	// source: an image or video to show on the panel, or null for its own color
 	function setPicture(source) {
 		hasPicture = Boolean(source)
 		if (!source) return
@@ -125,6 +125,7 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniform1f(uniforms.uMix, state.mix)
 		gl.uniform1f(uniforms.uWind, state.wind)
 		gl.uniform1f(uniforms.uPresence, state.presence)
+		gl.uniform3fv(uniforms.uFirst, state.first)
 		gl.uniform1i(uniforms.uFrom, state.from)
 		gl.uniform1i(uniforms.uTo, state.to)
 		gl.uniform1i(uniforms.uIsClosed, Number(Boolean(forms[state.from].isClosed && forms[state.to].isClosed)))

@@ -1,13 +1,16 @@
+import { branches } from "./branches.js"
 import { forms } from "./forms.js"
 import { isInsideCircle, START_LONGITUDE, turnGlobe } from "./globe.js"
 import landUrl from "../assets/land.png?url"
 import { clamp } from "./numbers.js"
+import { nextOpening, startOpening } from "./opening.js"
 import { mixPassing, mixPoses } from "./path.js"
+import { createPicture, snapToPixels } from "./picture.js"
 import { createProjects } from "./projects.js"
 import { MEASURED_FRAMES, nextQuality, startQuality } from "./quality.js"
 import { createRenderer, DISTANCE, HALF_HEIGHT } from "./renderer.js"
-import { approach, findProgress, findSegment, REST } from "./scroll.js"
-import { getStop, mixStops, stops } from "./stops.js"
+import { approach, findPart, findProgress, findSegment, REST } from "./scroll.js"
+import { getStop, mixStops, panel, stops } from "./stops.js"
 
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const work = stops.findIndex(({ name }) => name === "work")
@@ -84,6 +87,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	// where a tracked form lies
 	const formElements = stops.map(({ element }, index) => element ? document.querySelector(element) : stopElements[index])
 	const branchButtons = [...document.querySelectorAll(".branch")]
+	const media = [...document.querySelectorAll(".project-media")]
 	const myWorld = document.querySelector(".my-world")
 
 	// visible first: a hidden canvas has no size
@@ -95,6 +99,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	}
 
 	const passedTexts = stops.map(({ passing }) => passing && [...document.querySelectorAll(passing.text)])
+	const showPicture = createPicture(renderer, media)
 
 	let centers
 	let halfWidth
@@ -121,6 +126,10 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 
 	// the projects of the Work section, as soon as the page has room for the shape
 	let projects
+	// between the blob and the image of a project, see opening.js
+	let opening = startOpening
+	// the image of the page is in charge of the opened project, and nothing is drawn
+	let isLanded = false
 
 	function measureStops() {
 		centers = stopElements.map(element => {
@@ -171,7 +180,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		return {
 			x: ((left + width / 2) / canvas.clientWidth * 2 - 1) * halfWidth,
 			y: (1 - (top + height / 2) / canvas.clientHeight * 2) * HALF_HEIGHT,
-			scale: width / canvas.clientWidth * 2 * halfWidth / forms[formIndexes[form]].width
+			scale: width / canvas.clientWidth * 2 * halfWidth / forms[formIndexes[form]].width,
+			// only the panel has a height of its own
+			panelHeight: forms[formIndexes.panel].width * height / width
 		}
 	}
 
@@ -244,21 +255,59 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		const isAtWork = Math.abs(progress - work) <= REST
 		const selector = canHover.matches ? ":hover, :focus-visible" : ":focus-visible"
 		pointed = pointed.map((value, index) => {
-			const target = isAtWork && branchButtons[index].matches(selector) ? 1 : 0
+			// the button of an opened project is hidden, and its branch stays pointed at
+			const target = isAtWork && (projects.getOpen() === index || branchButtons[index].matches(selector)) ? 1 : 0
 			return isStill ? target : approach(value, target, delta, 8)
 		})
 	}
 
-	function createState() {
+	// Moves the opening one frame on. Returns whether the shape takes over from the image of the page in this frame. It
+	// lies still on that image for one frame before the page takes over and one after it takes over itself.
+	function updateOpening(delta, isStill) {
+		// a button can be pressed while the shape is still on its way to Work
+		const isAtWork = opening.amount > 0 || Math.abs(progress - work) <= REST
+		const next = nextOpening(opening, isAtWork ? projects.getOpen() : null, delta, isStill)
+		const wasLanded = isLanded
+		// a project that just closed isn't in its place anymore, also when no time has passed since the last frame
+		isLanded = next.amount === 1 && next.index === projects.getOpen() && (isStill || opening.amount === 1)
+		const isTakingOver = wasLanded && !isLanded && !isStill
+		if (isTakingOver) return true
+		if (opening.amount > 0 && next.amount === 0) projects.rewind()
+		opening = next
+		if (isLanded && !wasLanded) projects.play()
+		return false
+	}
+
+	// what the shape is between: two stops, or the blob and the image of a project
+	function getChange() {
+		const { index, amount: part } = opening
+		if (index !== null) {
+			const image = toPose(snapToPixels(media[index].getBoundingClientRect()), panel.form)
+			const { x, y } = branches[index]
+			return {
+				start: getStop(work, narrowScreen.matches), end: panel, first: [x, y, 0], panelHeight: image.panelHeight,
+				...mixPoses(false, getPose(work), image, findPart(part, [0, 1])),
+				// the points have a pace of their own, see getArrived() in the vertex shader
+				amount: part
+			}
+		}
 		const { from, to, mix: whole } = findSegment(progress, stops.length)
-		const { amount, x, y, scale } = getPath(from, to, whole)
+		return {
+			start: getStop(from, narrowScreen.matches), end: getStop(to, narrowScreen.matches), first: [0, 0, 0], panelHeight: 0,
+			...getPath(from, to, whole)
+		}
+	}
+
+	function createState() {
+		const { start, end, first, panelHeight, amount, x, y, scale } = getChange()
 		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
-		const look = mixStops(getStop(from, narrowScreen.matches), getStop(to, narrowScreen.matches), amount, theme)
+		const look = mixStops(start, end, amount, theme)
 		return {
 			look,
-			from: formIndexes[stops[from].form],
-			to: formIndexes[stops[to].form],
+			from: formIndexes[start.form],
+			to: formIndexes[end.form],
 			mix: amount,
+			first,
 			offset: [x, y],
 			scale,
 			rotation: [
@@ -273,8 +322,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 			wind,
 			sweep: Math.sin(time * .35 + .6) * .9 + mouse.smoothX * .3,
 			branches: pointed,
-			// the panel isn't used on the page now
-			panelHeight: 0,
+			panelHeight,
 			isDark: theme === "dark"
 		}
 	}
@@ -289,26 +337,33 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		// the visitor goes on to another section
 		if (Math.abs(scrolled - work) > REST) projects.close()
 		const target = isStill ? Math.round(scrolled) : scrolled
-		progress = progress === null || isStill ? target : approach(progress, target, delta, 7)
+		// the shape waits at Work until the project is closed, also when the page is already somewhere else
+		const goal = opening.amount > 0 ? clamp(target, work - REST, work + REST) : target
+		progress = progress === null || isStill ? target : approach(progress, goal, delta, 7)
+		const isTakingOver = updateOpening(delta, isStill)
 		updateMotion(delta, isStill)
 		updatePointed(delta, isStill)
-		const isCovered = projects.getOpen() !== null
 		const isResting = Math.abs(progress - target) < .004
-		// an open project is in the place of the blob, so nothing is drawn
-		const state = isCovered ? null : createState()
+		if (isResting && Math.abs(progress - work) <= REST) projects.loadImages()
+		const state = isLanded ? null : createState()
 		updateCyber(delta, isStill, state)
 		if (state) {
 			// before the drawing: a new resolution clears the canvas
 			if (followsDrawnFrame && elapsed <= LONGEST_FRAME) measure(elapsed)
+			showPicture(opening.index, isTakingOver)
 			renderer.draw({ ...state, cyber: cyber.value, glitch: cyber.glitch })
 		}
-		followsDrawnFrame = !isCovered && !isStill
+		followsDrawnFrame = !isLanded && !isStill
+		// after the drawing: the shape and the image of the page change places in the same frame
+		root.toggleAttribute("data-landed", isLanded)
+		root.toggleAttribute("data-opening", !isLanded && projects.getOpen() !== null)
+		canvas.dataset.open = opening.amount
 		canvas.dataset.progress = progress
 		canvas.dataset.longitude = globe.longitude
 		canvas.dataset.cyber = cyber.value
 		canvas.dataset.resting = isResting
-		// covered and at rest there is nothing to do until the next scroll, but the look still has to fade out
-		if (!isStill && !(isCovered && isResting && cyber.value === cyberTarget)) requestDraw()
+		// landed and at rest there is nothing to do until the next scroll, but the look still has to fade out
+		if (!isStill && !(isLanded && isResting && cyber.value === cyberTarget)) requestDraw()
 	}
 
 	// a slow screen gets fewer pixels
@@ -405,6 +460,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		delete canvas.dataset.resting
 		delete canvas.dataset.longitude
 		delete canvas.dataset.cyber
+		delete canvas.dataset.open
+		delete root.dataset.landed
+		delete root.dataset.opening
 		myWorld.hidden = true
 		return keepPlace(() => {
 			delete root.dataset.shape
@@ -413,13 +471,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	}
 
 	return { stop, getProgress: () => progress }
-}
-
-// the browser draws an image on whole pixels of the screen, so the shape has to do the same to fit exactly
-function snapToPixels(box) {
-	const [left, top, right, bottom] = [box.left, box.top, box.right, box.bottom]
-		.map(value => Math.round(value * devicePixelRatio) / devicePixelRatio)
-	return { left, top, width: right - left, height: bottom - top }
 }
 
 function tryToCreateRenderer(canvas, isNarrow) {

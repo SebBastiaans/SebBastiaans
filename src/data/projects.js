@@ -1,4 +1,4 @@
-// image and video are file names in src/assets/pics and src/assets/videos
+// image and video are file names in src/assets/pics and src/assets/videos, a video has the same ratio as its image
 // shortTitle is the name at the branch of the blob, slug is in the html while the project is open
 // live is optional: without it there is only the GitHub link
 // category is "school" or "personal"

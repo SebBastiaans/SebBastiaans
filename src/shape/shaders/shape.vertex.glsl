@@ -10,6 +10,7 @@ uniform vec3 uOffset;
 uniform float uScale, uTime, uMix, uWind, uPresence;
 uniform int uFrom, uTo;
 uniform bool uIsClosed; // both forms are closed like a ball
+uniform vec3 uFirst;   // the direction of the branch that goes first, zero when there is none
 uniform vec3 uBands;   // bass, mid, high
 uniform vec2 uMouse;   // mouse, from the middle of the shape
 uniform vec2 uWave;    // depth and height of the wave, almost none makes it a line
@@ -21,19 +22,30 @@ out vec3 vPosition;
 out vec3 vNormal;
 out vec2 vUv;
 out float vPointed; // how much this point belongs to a branch that is pointed at
+out float vArrived; // how far this point is on its way to the second form
 out float vShift; // how far the slice of this point is moved, in parts of the radius
 const float PI = 3.14159265;
 
 #include forms
 
-vec3 place(vec2 p) {
-	if (uMix <= 0.) return shape(uFrom, p);
-	// not every point leaves at the same moment, so the shape flows instead of fading
+// Not every point leaves at the same moment, so the shape flows instead of fading.
+float getArrived(vec2 p) {
+	if (uMix <= 0.) return 0.;
 	// On a closed form the moment is the same on both sides of the seam, so it doesn't open.
 	float order = uIsClosed ? sphere(p).x : sin(p.x * 4. + p.y * 3.);
-	float delay = .35 * (.5 + .5 * order);
-	float t = smoothstep(0., 1., clamp((uMix * 1.35 - delay), 0., 1.));
-	return mix(shape(uFrom, p), shape(uTo, p), t);
+	float spread = .35;
+	// the branch of the opened project leaves first and pulls the rest along, the other side goes last
+	if (uFirst != vec3(0.)) {
+		order = -dot(sphere(p), uFirst);
+		spread = .7;
+	}
+	float delay = spread * (.5 + .5 * order);
+	return smoothstep(0., 1., clamp(uMix * (1. + spread) - delay, 0., 1.));
+}
+
+vec3 place(vec2 p) {
+	float arrived = getArrived(p);
+	return arrived == 0. ? shape(uFrom, p) : mix(shape(uFrom, p), shape(uTo, p), arrived);
 }
 
 float hash(float seed) {
@@ -57,6 +69,7 @@ void main() {
 	}
 	vPosition = local + vec3(vShift * uScale, 0., 0.) + uOffset;
 	vUv = uv;
+	vArrived = getArrived(uv);
 	vPointed = 0.;
 	for (int index = 0; index < 4; index++) vPointed += uBranches[index] * branchShare(sphere(uv), index);
 	gl_Position = uProjection * vec4(vPosition, 1.);
