@@ -91,15 +91,49 @@ html[data-shape="running"] section + section {
 	margin-top: 70vh;
 }
 
-/* the shape draws this line itself */
-html[data-shape="running"] hr {
-	visibility: hidden;
+/* only on screen: there is no shape on paper */
+@media screen {
+	/* the shape draws this line itself */
+	html[data-shape="running"] hr {
+		visibility: hidden;
+	}
+
+	/* the shape is the image of the first project until it lands there, and the one of the last project after it left.
+	   data-work is only there once something is drawn */
+	html[data-shape="running"][data-work="before"] [data-stop="work-first"],
+	html[data-shape="running"][data-work="after"] [data-stop="work-last"] {
+		opacity: 0;
+	}
+
+	/* the images of the page are in charge. Not display: none, the canvas has to keep its size */
+	html[data-work="landed"] .shape {
+		visibility: hidden;
+	}
 }
 
-/* a free column for the shape next to the photo and the list */
+@media print {
+	.shape {
+		visibility: hidden;
+	}
+}
+
+/* free space between the Work text and the first image, where the shape passes */
+html[data-shape="running"] .work-intro {
+	margin-bottom: 12vh;
+}
+
+html[data-shape="running"] section + #work {
+	margin-top: 52vh;
+}
+
+/* a free column for the shape next to the text */
 @media (width < 800px) {
-	html[data-shape="running"] #about ul {
+	html[data-shape="running"] :is(#about ul, .project:last-child .project-text) {
 		max-width: min(34ch, 62%);
+	}
+
+	html[data-shape="running"] .work-intro {
+		max-width: 10rem;
 	}
 }
 

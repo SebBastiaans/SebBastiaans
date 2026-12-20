@@ -1,11 +1,23 @@
 import { forms } from "./forms.js"
 import { clamp, mix } from "./numbers.js"
+import { createPicture } from "./picture.js"
 import { createRenderer, HALF_HEIGHT } from "./renderer.js"
-import { approach, findProgress, findSegment, splitMix } from "./scroll.js"
+import { approach, findProgress, findPart, findSegment, isLanded, REST, splitMix } from "./scroll.js"
 import { getStop, mixStops, stops } from "./stops.js"
 
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const panelWidth = forms[formIndexes.panel].width
+const [firstProject, lastProject] = ["work-first", "work-last"].map(name => stops.findIndex(stop => stop.name === name))
+// in pixels, between the shape and the text it passes
+const GUTTER = 24
+// while it passes text, a panel is at most this part of the screen high
+const PASSING_HEIGHT = .55
+// on a narrow screen the panel may be this much wider than the space next to the text, the rest is off the screen
+const PASSING_OVERFLOW = 1.2
+// at least this part of the shape stays above the bottom of the screen
+const IN_VIEW = .63
+// just before the landing, as a part of the way: from here on the shape moves exactly along with the page
+const ARRIVAL = REST + .015
 
 // only the first start may go to the target of the url, a restart never moves the page
 let isFirstStart = true
@@ -26,6 +38,9 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		canvas.hidden = true
 		return () => {}
 	}
+
+	const passedTexts = stops.map(({ passing }) => passing && [...document.querySelectorAll(passing.text)])
+	const showPicture = createPicture(renderer, [elements[firstProject], elements[lastProject]])
 
 	let centers
 	let halfWidth
@@ -54,21 +69,83 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		requestDraw()
 	}
 
+	// from a box on the screen in pixels to a place and size in the units of the forms
+	function toPose({ left, top, width, height }, form) {
+		return {
+			x: ((left + width / 2) / canvas.clientWidth * 2 - 1) * halfWidth,
+			y: (1 - (top + height / 2) / canvas.clientHeight * 2) * HALF_HEIGHT,
+			scale: width / canvas.clientWidth * 2 * halfWidth / forms[formIndexes[form]].width,
+			panelHeight: form === "panel" ? panelWidth * height / width : undefined
+		}
+	}
+
 	// where the form of a stop is and how big, in the units of the forms
 	function getPose(index) {
 		const stop = getStop(index, narrowScreen.matches)
-		const { width } = forms[formIndexes[stop.form]]
-		if (!stop.isTracked) return {
+		if (stop.isTracked) return toPose(snapToPixels(elements[index].getBoundingClientRect()), stop.form)
+		return {
 			x: stop.at[0] * halfWidth,
 			y: stop.at[1] * HALF_HEIGHT,
-			scale: Math.min(stop.size, stop.fit * 2 * halfWidth / width)
+			scale: Math.min(stop.size, stop.fit * 2 * halfWidth / forms[formIndexes[stop.form]].width)
 		}
-		const box = elements[index].getBoundingClientRect()
+	}
+
+	// the panel in the middle of the screen, next to the text that the shape passes after this stop
+	// aside: 0 is at the width of the project, 1 is completely next to the text
+	function getPassingPose(index, aside) {
+		const media = elements[index === lastProject ? lastProject : firstProject].getBoundingClientRect()
+		const ratio = media.height / media.width
+		const freeLeft = Math.max(...passedTexts[index].map(text => text.getBoundingClientRect().right)) + GUTTER
+		const space = (canvas.clientWidth - freeLeft - GUTTER) * (narrowScreen.matches ? PASSING_OVERFLOW : 1)
+		const left = mix(media.left, freeLeft, aside)
+		const width = mix(media.width, Math.min(space, innerHeight * PASSING_HEIGHT / ratio), aside)
+		const height = width * ratio
+		return toPose({ left, top: (innerHeight - height) / 2, width, height }, "panel")
+	}
+
+	// From one stop to the next one, along the free space next to the text in between
+	function mixPassing(from, to, start, end, whole) {
+		const { change, widthOut, topOut, aside, topIn, widthIn } = getStop(from, narrowScreen.matches).passing
+		const amount = findPart(whole, change)
+		const toFree = findPart(whole, widthOut)
+		const toEnd = findPart(whole, widthIn)
+		const free = getPassingPose(from, aside ? findPart(whole, aside) : 1)
+		const { panelHeight } = free
+		const heights = { sphere: 2, panel: panelHeight, wave: 0 }
+		const getWidth = (pose, form) => pose.scale * forms[formIndexes[form]].width
+		const getTop = (pose, form) => pose.y + pose.scale * heights[form] / 2
+		const [fromForm, toForm] = [stops[from].form, stops[to].form]
+
+		const width = mix(mix(getWidth(start, fromForm), getWidth(free, "panel"), toFree), getWidth(end, toForm), toEnd)
+		const scale = width / mix(forms[formIndexes[fromForm]].width, forms[formIndexes[toForm]].width, amount)
+		const height = scale * mix(heights[fromForm], heights[toForm], amount)
+		// a line has no height, so it waits in the middle of the panel
+		const freeTop = mix(free.y, getTop(free, "panel"), height / (getWidth(free, "panel") * panelHeight / panelWidth))
+		const wantedTop = mix(
+			mix(getTop(start, fromForm), freeTop, findPart(whole, topOut)), getTop(end, toForm), findPart(whole, topIn)
+		)
+		// The next stop is still below the screen for a while. Don't follow it further than it will be in view on arrival.
+		const box = elements[to].getBoundingClientRect()
+		const arrival = innerHeight / 2 + box.height / 2 - ARRIVAL * (centers[to] - centers[from])
+		// on a phone the canvas goes on behind the address bar, so its bottom can be lower than the one of the screen
+		const bottom = (1 - innerHeight / canvas.clientHeight * 2) * HALF_HEIGHT
+		const lowestTop = bottom + height * Math.min(IN_VIEW, arrival / box.height)
+		const top = Math.max(wantedTop, lowestTop)
+		return { amount, x: mix(mix(start.x, free.x, toFree), end.x, toEnd), y: top - height / 2, scale, panelHeight }
+	}
+
+	// From one stop straight to the next one
+	function mixPoses(from, start, end, whole) {
+		// amount: how far the form is. heightAmount: how far the shape is on its way up or down.
+		const [heightAmount, amount] = stops[from].movesFirst ? splitMix(whole) : [whole, whole]
+		// a stop without a panel takes the height of the other one, between two other forms it isn't used
+		const startHeight = start.panelHeight ?? end.panelHeight ?? 0
 		return {
-			x: ((box.left + box.width / 2) / canvas.clientWidth * 2 - 1) * halfWidth,
-			y: (1 - (box.top + box.height / 2) / canvas.clientHeight * 2) * HALF_HEIGHT,
-			scale: box.width / canvas.clientWidth * 2 * halfWidth / width,
-			panelHeight: stop.form === "panel" ? panelWidth * box.height / box.width : undefined
+			amount,
+			x: mix(start.x, end.x, amount),
+			y: mix(start.y, end.y, heightAmount),
+			scale: mix(start.scale, end.scale, amount),
+			panelHeight: mix(startHeight, end.panelHeight ?? startHeight, amount)
 		}
 	}
 
@@ -94,21 +171,13 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 
 	function createState() {
 		const { from, to, mix: whole } = findSegment(progress, stops.length)
-		// amount: how far the form is. heightAmount: how far the shape is on its way up or down.
-		let amount = whole
-		let heightAmount = whole
-		if (stops[from].firstStep === "move") [heightAmount, amount] = splitMix(whole)
-		if (stops[from].firstStep === "change") [amount, heightAmount] = splitMix(whole)
-		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
-		const look = mixStops(getStop(from, narrowScreen.matches), getStop(to, narrowScreen.matches), amount, theme)
 		const start = getPose(from)
 		const end = getPose(to)
-		const x = mix(start.x, end.x, amount)
-		const y = mix(start.y, end.y, heightAmount)
-		const scale = mix(start.scale, end.scale, amount)
-		// a stop without a panel takes the height of the other one, between two other forms it isn't used
-		const startHeight = start.panelHeight ?? end.panelHeight ?? 0
-		const endHeight = end.panelHeight ?? startHeight
+		const { amount, x, y, scale, panelHeight } = stops[from].passing
+			? mixPassing(from, to, start, end, whole)
+			: mixPoses(from, start, end, whole)
+		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
+		const look = mixStops(getStop(from, narrowScreen.matches), getStop(to, narrowScreen.matches), amount, theme)
 		return {
 			look,
 			from: formIndexes[stops[from].form],
@@ -126,7 +195,7 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 			presence,
 			wind,
 			sweep: Math.sin(time * .35 + .6) * .9 + mouse.smoothX * .3,
-			panelHeight: mix(startHeight, endHeight, amount),
+			panelHeight,
 			isDark: theme === "dark"
 		}
 	}
@@ -140,10 +209,16 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		const target = isStill ? Math.round(scrolled) : scrolled
 		progress = progress === null || isStill ? target : approach(progress, target, delta, 7)
 		updateMotion(delta, isStill)
-		renderer.draw(createState())
+		const landed = isLanded(progress, firstProject, lastProject)
+		const isResting = Math.abs(progress - target) < .004
+		showPicture(progress < (firstProject + lastProject) / 2 ? 0 : 1)
+		if (!landed) renderer.draw(createState())
+		// after the drawing: the shape and the image of the page change places in the same frame
+		root.dataset.work = landed ? "landed" : progress < firstProject ? "before" : "after"
 		canvas.dataset.progress = progress
-		canvas.dataset.resting = Math.abs(progress - target) < .004
-		if (!isStill) requestDraw()
+		canvas.dataset.resting = isResting
+		// landed and at rest there is nothing to do until the next scroll
+		if (!isStill && !(landed && isResting)) requestDraw()
 	}
 
 	function requestDraw() {
@@ -180,8 +255,16 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		canvas.hidden = true
 		delete canvas.dataset.progress
 		delete canvas.dataset.resting
+		delete root.dataset.work
 		keepPlace(() => delete root.dataset.shape)
 	}
+}
+
+// the browser draws an image on whole pixels of the screen, so the shape has to do the same to fit exactly
+function snapToPixels(box) {
+	const [left, top, right, bottom] = [box.left, box.top, box.right, box.bottom]
+		.map(value => Math.round(value * devicePixelRatio) / devicePixelRatio)
+	return { left, top, width: right - left, height: bottom - top }
 }
 
 function tryToCreateRenderer(canvas, isNarrow) {

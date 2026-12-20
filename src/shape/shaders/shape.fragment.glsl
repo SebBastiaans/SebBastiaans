@@ -30,13 +30,15 @@ void main() {
 	float weave = (sin(w.x * 6.283) * sin(w.y * 6.283)) * visible * uMaterial.y;
 
 	vec3 base = uColor;
-	if (uHasPicture) base = mix(base, texture(uPicture, vUv).rgb, uMaterial.z * (1. - inside));
+	// -.5: a bit sharper, like the browser shows the same image
+	if (uHasPicture) base = mix(base, texture(uPicture, vUv, -.5).rgb, uMaterial.z * (1. - inside));
 	base *= 1. + weave * .16;
 
 	vec3 l = normalize(vec3(-.5, .9, .65));
 	float light = pow(clamp((dot(n, l) + .4) / 1.4, 0., 1.), 1.3);
 	float ambient = mix(.56, .68, n.y * .5 + .5);
-	vec3 c = base * mix(ambient + light * .46, 1., uMaterial.z * .75);
+	// no light on the picture, so it looks the same as the image of the page
+	vec3 c = base * mix(ambient + light * .46, 1., uMaterial.z);
 
 	float edge = pow(1. - max(dot(n, v), 0.), 4.);
 	c += base * uMaterial.w * pow(1. - max(dot(n, v), 0.), 2.) * .55;

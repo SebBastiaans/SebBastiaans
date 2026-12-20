@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { findProgress, findSegment, isLanded, approach, splitMix } from "../../src/shape/scroll.js"
+import { findProgress, findPart, findSegment, isLanded, approach, splitMix } from "../../src/shape/scroll.js"
 
 const centers = [500, 1500, 3500]
 
@@ -42,4 +42,11 @@ test("a split mix finishes its first part before the second one starts", () => {
 	assert.deepEqual(splitMix(.5), [1, 0])
 	assert.deepEqual(splitMix(.75), [1, .5])
 	assert.deepEqual(splitMix(1), [1, 1])
+})
+
+test("a part of a change waits, happens and is done", () => {
+	assert.equal(findPart(.2, [.2, .6]), 0)
+	assert.equal(findPart(.5, [.25, .75]), .5)
+	assert.equal(findPart(.6, [.2, .6]), 1)
+	assert.equal(findPart(1, [.2, .6]), 1)
 })

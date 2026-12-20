@@ -1,41 +1,6 @@
 import { test, expect } from "@playwright/test"
 import sharp from "sharp"
-
-const names = ["intro", "about", "work-first", "work-last", "stack", "music", "clothing", "cars", "contact"]
-
-const waitForProgress = (page, progress) => page.waitForFunction(progress => {
-	const { resting, progress: current } = document.querySelector(".shape").dataset
-	return resting === "true" && Math.abs(current - progress) < .05
-}, progress)
-
-const goTo = async (page, name) => {
-	await page.locator(`[data-stop="${name}"]`).evaluate(item => {
-		const box = item.getBoundingClientRect()
-		scrollTo({ top: scrollY + box.top + box.height / 2 - innerHeight / 2, behavior: "instant" })
-	})
-	await waitForProgress(page, names.indexOf(name))
-}
-
-// also between two stops, for example 1.5
-const goToProgress = async (page, progress) => {
-	await page.locator("[data-stop]").evaluateAll((items, progress) => {
-		const centers = items.map(item => {
-			const box = item.getBoundingClientRect()
-			return scrollY + box.top + box.height / 2
-		})
-		const from = Math.floor(progress)
-		const middle = centers[from] + (centers[from + 1] - centers[from]) * (progress - from)
-		scrollTo({ top: middle - innerHeight / 2, behavior: "instant" })
-	}, progress)
-	await waitForProgress(page, progress)
-}
-
-const collectErrors = page => {
-	const errors = []
-	page.on("pageerror", error => errors.push(error.message))
-	page.on("console", message => message.type() === "error" && errors.push(message.text()))
-	return errors
-}
+import { collectErrors, goTo, goToProgress, names } from "./go-to.js"
 
 // keeps the first progress the shape is drawn with, before anything else happens
 const recordFirstProgress = page => page.addInitScript(() => {
