@@ -121,17 +121,29 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		const height = scale * mix(heights[fromForm], heights[toForm], amount)
 		// a line has no height, so it waits in the middle of the panel
 		const freeTop = mix(free.y, getTop(free, "panel"), height / (getWidth(free, "panel") * panelHeight / panelWidth))
-		const wantedTop = mix(
-			mix(getTop(start, fromForm), freeTop, findPart(whole, topOut)), getTop(end, toForm), findPart(whole, topIn)
+		// shift: how much higher or lower the page is, which moves the stops that follow an element
+		const getShapeTop = shift => mix(
+			mix(getTop(start, fromForm) + (stops[from].isTracked ? shift : 0), freeTop, findPart(whole, topOut)),
+			getTop(end, toForm) + shift,
+			findPart(whole, topIn)
 		)
-		// The next stop is still below the screen for a while. Don't follow it further than it will be in view on arrival.
+		const top = getShapeTop(0) + getRaise(from, to, height, getShapeTop)
+		return { amount, x: mix(mix(start.x, free.x, toFree), end.x, toEnd), y: top - height / 2, scale, panelHeight }
+	}
+
+	// How far up the shape has to go to stay in view, because the next stop is still below the screen for a while.
+	// Measured as if the page is where the progress is. While scrolling the page is further than that, and then the shape
+	// would be pulled away from the image at the landing.
+	function getRaise(from, to, height, getShapeTop) {
+		const distance = centers[to] - centers[from]
+		const restingMiddle = centers[from] + (progress - from) * distance
+		const shift = (restingMiddle - scrollY - innerHeight / 2) / canvas.clientHeight * 2 * HALF_HEIGHT
+		// no more in view than the next stop itself on arrival
 		const box = elements[to].getBoundingClientRect()
-		const arrival = innerHeight / 2 + box.height / 2 - ARRIVAL * (centers[to] - centers[from])
+		const arrival = (innerHeight / 2 + box.height / 2 - ARRIVAL * distance) / box.height
 		// on a phone the canvas goes on behind the address bar, so its bottom can be lower than the one of the screen
 		const bottom = (1 - innerHeight / canvas.clientHeight * 2) * HALF_HEIGHT
-		const lowestTop = bottom + height * Math.min(IN_VIEW, arrival / box.height)
-		const top = Math.max(wantedTop, lowestTop)
-		return { amount, x: mix(mix(start.x, free.x, toFree), end.x, toEnd), y: top - height / 2, scale, panelHeight }
+		return Math.max(0, bottom + height * Math.min(IN_VIEW, arrival) - getShapeTop(shift))
 	}
 
 	// From one stop straight to the next one
@@ -211,8 +223,10 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		updateMotion(delta, isStill)
 		const landed = isLanded(progress, firstProject, lastProject)
 		const isResting = Math.abs(progress - target) < .004
-		showPicture(progress < (firstProject + lastProject) / 2 ? 0 : 1)
-		if (!landed) renderer.draw(createState())
+		if (!landed) {
+			showPicture(progress < firstProject ? 0 : 1)
+			renderer.draw(createState())
+		}
 		// after the drawing: the shape and the image of the page change places in the same frame
 		root.dataset.work = landed ? "landed" : progress < firstProject ? "before" : "after"
 		canvas.dataset.progress = progress

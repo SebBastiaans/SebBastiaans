@@ -108,22 +108,131 @@ test("hands over to the real image", async ({ page }) => {
 	expect(await getOpacity(getMedia(page, "work-first"))).toBe(0)
 })
 
-test("draws nothing while the images are in charge", async ({ page }) => {
+test("draws and uploads nothing while the images are in charge", async ({ page }) => {
 	await page.addInitScript(() => {
-		window.drawn = 0
-		const { drawElements } = WebGL2RenderingContext.prototype
-		WebGL2RenderingContext.prototype.drawElements = function(...options) {
-			window.drawn++
-			drawElements.apply(this, options)
+		window.calls = { drawElements: 0, texImage2D: 0 }
+		for (const name of Object.keys(window.calls)) {
+			const original = WebGL2RenderingContext.prototype[name]
+			WebGL2RenderingContext.prototype[name] = function(...options) {
+				window.calls[name]++
+				original.apply(this, options)
+			}
 		}
 	})
+	const getCalls = () => page.evaluate(() => ({ ...window.calls }))
 	await page.goto("/")
 	await goTo(page, "work-first")
-	const drawn = await page.evaluate(() => window.drawn)
+	const landed = await getCalls()
 	await goTo(page, "work-last")
-	expect(await page.evaluate(() => window.drawn)).toBe(drawn)
+	const video = getMedia(page, "work-last").locator("video")
+	await expect.poll(() => video.evaluate(item => item.currentTime)).toBeGreaterThan(.2)
+	// keeps the loop of the shape running, while a video plays
+	await page.evaluate(async () => {
+		for (let count = 0; count < 30; count++) {
+			scrollBy({ top: count % 2 ? -20 : 20, behavior: "instant" })
+			await new Promise(requestAnimationFrame)
+		}
+	})
+	expect(await getCalls()).toEqual(landed)
+	await goToProgress(page, 3.3)
+	const left = await getCalls()
+	expect(left.drawElements).toBeGreaterThan(landed.drawElements)
+	expect(left.texImage2D).toBeGreaterThan(landed.texImage2D)
+})
+
+// Scrolls in steps of 25 pixels per frame, which is 1500 pixels per second. Returns the box of the shape and the box of
+// the image at the moment the shape takes over from the image, or the other way around.
+const scrollPastHandover = (page, imageName, targetName) => page.evaluate(async ([imageName, targetName]) => {
+	const root = document.documentElement
+	const canvas = document.querySelector(".shape")
+	const image = document.querySelector(`[data-stop="${imageName}"]`)
+	const target = document.querySelector(`[data-stop="${targetName}"]`).getBoundingClientRect()
+	const goal = scrollY + target.top + target.height / 2 - innerHeight / 2
+	const wasLanded = root.dataset.work === "landed"
+	const getBoxes = () => {
+		const { uOffset: [x, y], uScale, uPanelHeight } = window.uniforms
+		// the camera of renderer.js: 6 away, with a view of 35 degrees. The panel is 2.4 wide.
+		const pixels = canvas.clientHeight / 2 / (6 * Math.tan(17.5 * Math.PI / 180))
+		const [width, height] = [2.4 * uScale * pixels, uPanelHeight * uScale * pixels]
+		const box = image.getBoundingClientRect()
+		return {
+			shape: [canvas.clientWidth / 2 + x * pixels - width / 2, canvas.clientHeight / 2 - y * pixels - height / 2, width, height],
+			image: [box.left, box.top, box.width, box.height]
+		}
+	}
+	let boxes
+	while (!boxes) {
+		const before = getBoxes()
+		const distance = goal - scrollY
+		scrollBy({ top: Math.sign(distance) * Math.min(Math.abs(distance), 25), behavior: "instant" })
+		await new Promise(requestAnimationFrame)
+		// the loop of the shape has its turn in the same frame, maybe after this one
+		await new Promise(resolve => setTimeout(resolve))
+		const isLanded = root.dataset.work === "landed"
+		if (wasLanded && !isLanded) boxes = getBoxes()
+		// nothing is drawn anymore in the frame of the landing, so this is the last drawing before it
+		if (!wasLanded && isLanded) boxes = before
+	}
+	return boxes
+}, [imageName, targetName])
+
+const recordUniforms = page => page.addInitScript(() => {
+	window.uniforms = {}
+	const { prototype } = WebGL2RenderingContext
+	const names = new Map()
+	const { getUniformLocation } = prototype
+	prototype.getUniformLocation = function(program, name) {
+		const location = getUniformLocation.call(this, program, name)
+		names.set(location, name)
+		return location
+	}
+	for (const method of ["uniform1f", "uniform3fv"]) {
+		const original = prototype[method]
+		prototype[method] = function(location, value) {
+			window.uniforms[names.get(location)] = typeof value === "number" ? value : [...value]
+			original.call(this, location, value)
+		}
+	}
+})
+
+for (const [image, from, to] of [
+	["work-first", "work-first", "about"], ["work-first", "about", "work-first"],
+	["work-last", "work-last", "stack"], ["work-last", "stack", "work-last"]
+]) {
+	test(`doesn't jump at the image while scrolling from ${from} to ${to}`, async ({ page }) => {
+		await recordUniforms(page)
+		await page.goto("/")
+		await goTo(page, from)
+		const boxes = await scrollPastHandover(page, image, to)
+		boxes.shape.forEach((value, index) => expect(Math.abs(value - boxes.image[index]), JSON.stringify(boxes)).toBeLessThan(8))
+	})
+}
+
+test("never hides an image with reduced motion", async ({ page }) => {
+	await page.goto("/")
 	await goTo(page, "stack")
-	expect(await page.evaluate(() => window.drawn)).toBeGreaterThan(drawn)
+	expect(await getOpacity(getMedia(page, "work-last"))).toBe(0)
+	// also when it is switched on while the page is open
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	expect(await getOpacity(getMedia(page, "work-last"))).toBe(1)
+	for (const [from, to] of [["about", "work-first"], ["work-last", "stack"]]) {
+		await goTo(page, from)
+		const hidden = await page.evaluate(async to => {
+			const target = document.querySelector(`[data-stop="${to}"]`)
+			const hidden = []
+			while (target.getBoundingClientRect().top > 0) {
+				scrollBy({ top: 60, behavior: "instant" })
+				await new Promise(requestAnimationFrame)
+				await new Promise(requestAnimationFrame)
+				for (const item of document.querySelectorAll(".project-media")) {
+					const { top, bottom } = item.getBoundingClientRect()
+					if (bottom > 0 && top < innerHeight && getComputedStyle(item).opacity !== "1") hidden.push(scrollY)
+				}
+			}
+			return hidden
+		}, to)
+		expect(hidden).toEqual([])
+	}
 })
 
 test("lands exactly on the image", async ({ page }) => {
@@ -192,8 +301,15 @@ test("works when an image fails", async ({ page }) => {
 	const errors = []
 	page.on("pageerror", error => errors.push(error.message))
 	await page.route(/team-squad-page/, route => route.abort())
+	await page.emulateMedia({ colorScheme: "light" })
 	await page.goto("/")
 	await goToProgress(page, 1.7)
+	// a place on the panel, next to and below the text of Work
+	const { width, height } = page.viewportSize()
+	const clip = { x: Math.round(width * .6), y: Math.round(height * .9), width: 10, height: 10 }
+	const { channels } = await sharp(await page.screenshot({ clip })).stats()
+	// the color of the panel in stops.js, #dcdeda
+	expect(channels.slice(0, 3).map(({ mean }) => mean)).toEqual([0xdc, 0xde, 0xda])
 	await goTo(page, "work-first")
 	expect(errors).toEqual([])
 	await expect(page.getByAltText("Screenshot of Squad page")).toBeVisible()

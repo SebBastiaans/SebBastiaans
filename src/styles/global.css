@@ -98,16 +98,19 @@ html[data-shape="running"] section + section {
 		visibility: hidden;
 	}
 
-	/* the shape is the image of the first project until it lands there, and the one of the last project after it left.
-	   data-work is only there once something is drawn */
-	html[data-shape="running"][data-work="before"] [data-stop="work-first"],
-	html[data-shape="running"][data-work="after"] [data-stop="work-last"] {
-		opacity: 0;
-	}
-
 	/* the images of the page are in charge. Not display: none, the canvas has to keep its size */
 	html[data-work="landed"] .shape {
 		visibility: hidden;
+	}
+}
+
+/* The shape is the image of the first project until it lands there, and the one of the last project after it left.
+   data-work is only there once something is drawn. With reduced motion the shape is never on its way with an image,
+   so then the images of the page always stay visible */
+@media screen and (prefers-reduced-motion: no-preference) {
+	html[data-shape="running"][data-work="before"] [data-stop="work-first"],
+	html[data-shape="running"][data-work="after"] [data-stop="work-last"] {
+		opacity: 0;
 	}
 }
 
