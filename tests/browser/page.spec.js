@@ -92,11 +92,11 @@ test("videos pause when reduced motion is switched on while the page is open", a
 	await expect.poll(() => page.locator(".project-media video").evaluateAll(all => all.every(item => item.paused))).toBe(true)
 })
 
-test("the song has an audio element, a hidden play button and an Apple Music link", async ({ page }) => {
+test("the song has an audio element, a play button that JavaScript shows and an Apple Music link", async ({ page }) => {
 	await page.goto("/")
 	// the song is looked up at build time: without internet the page builds without it
 	test.skip(await page.locator("#music audio").count() === 0, "built without the song")
 	await expect(page.locator("#music audio")).toHaveCount(1)
-	await expect(page.locator("#music .play")).toBeHidden()
+	await expect(page.locator("#music .play")).toBeVisible()
 	await expect(page.locator("#music a[href*='music.apple.com']")).toBeVisible()
 })

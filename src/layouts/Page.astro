@@ -26,8 +26,13 @@ const { title, description } = Astro.props
 		<slot />
 		<script>
 			import { startShape } from "../shape/index.js"
+			import { createSound } from "../shape/sound.js"
 
-			startShape(document.querySelector(".shape"))
+			// the sound is made before the shape, so the button works when the shape can't start.
+			// Without a song there is no audio element.
+			const audio = document.querySelector("audio")
+			const sound = audio && createSound(audio, document.querySelector(".play"))
+			startShape(document.querySelector(".shape"), { getBands: sound?.getBands })
 		</script>
 	</body>
 </html>
