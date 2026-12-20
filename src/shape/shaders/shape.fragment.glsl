@@ -3,6 +3,7 @@ precision highp float;
 in vec3 vPosition;
 in vec3 vNormal;
 in vec2 vUv;
+in float vPointed;
 in float vShift;
 uniform vec3 uColor;
 uniform vec4 uMaterial; // gloss, weave, picture, sheen
@@ -129,7 +130,8 @@ void main() {
 	float visible = 1. - smoothstep(.25, .8, max(fwidth(w.x), fwidth(w.y)));
 	float weave = (sin(w.x * 6.283) * sin(w.y * 6.283)) * visible * uMaterial.y;
 
-	vec3 base = uColor;
+	// the branch of the project that is pointed at is green, up to the ball in the middle
+	vec3 base = mix(uColor, uAccent, smoothstep(.02, .5, vPointed));
 	// -.5: a bit sharper, like the browser shows the same image
 	if (uHasPicture) base = mix(base, texture(uPicture, vUv, -.5).rgb, uMaterial.z * (1. - inside));
 	base *= 1. + weave * .16;

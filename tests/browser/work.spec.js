@@ -1,40 +1,110 @@
 import { test, expect } from "@playwright/test"
 import sharp from "sharp"
-import { goTo, goToProgress } from "./go-to.js"
+import { projects } from "../../src/data/projects.js"
+import { branches, BRANCH_END } from "../../src/shape/branches.js"
+import { collectErrors, expectPlainList, goTo, goToProgress } from "./go-to.js"
 
-const getMedia = (page, name) => page.locator(`[data-stop="${name}"]`)
+const WORK = 2
 
-const getOpacity = locator => locator.evaluate(item => Number(getComputedStyle(item).opacity))
+const getButton = (page, index) => page.locator(".branch").nth(index)
+const getDetails = (page, index) => page.locator(".project-details").nth(index)
+const getTitle = (page, index) => getDetails(page, index).locator("h3")
+const getClose = (page, index) => getDetails(page, index).getByRole("button", { name: "Close" })
+const getHeight = page => page.evaluate(() => document.documentElement.scrollHeight)
+const isNarrow = page => page.viewportSize().width < 800
+const isPlaying = video => video.evaluate(item => !item.paused && item.currentTime > 0)
+const allPaused = page => page.locator(".project video").evaluateAll(items => items.every(item => item.paused))
 
-// the part of the element that is on screen, in whole pixels. skipped: how much of it is above the screen
-const getVisibleBox = locator => locator.evaluate(item => {
-	const { left, top, right, bottom } = item.getBoundingClientRect()
-	const x = Math.ceil(left), y = Math.ceil(Math.max(top, 0))
-	return { x, y, width: Math.floor(right) - x, height: Math.floor(Math.min(bottom, innerHeight)) - y, skipped: y - top }
+const openWork = async page => {
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	await goTo(page, "work")
+}
+
+const expectOpen = async (page, index) => {
+	await expect(page.locator("html")).toHaveAttribute("data-project", projects[index].slug)
+	await expect(getButton(page, index)).toHaveAttribute("aria-expanded", "true")
+	for (let other = 0; other < 4; other++) await expect(getDetails(page, other)).toBeVisible({ visible: other === index })
+	await expect(getTitle(page, index)).toBeFocused()
+	await expect(page.locator(".shape")).toBeHidden()
+}
+
+const expectClosed = async page => {
+	await expect(page.locator("html")).not.toHaveAttribute("data-project")
+	await expect(page.locator(".branch[aria-expanded='false']")).toHaveCount(4)
+	for (let index = 0; index < 4; index++) {
+		await expect(getDetails(page, index)).toBeHidden()
+		await expect(getButton(page, index)).toBeVisible()
+	}
+	await expect(page.locator(".shape")).toBeVisible()
+}
+
+// keeps the values that the shape is drawn with
+const recordUniforms = page => page.addInitScript(() => {
+	window.uniforms = {}
+	const { prototype } = WebGL2RenderingContext
+	const names = new Map()
+	const { getUniformLocation } = prototype
+	prototype.getUniformLocation = function(program, name) {
+		const location = getUniformLocation.call(this, program, name)
+		names.set(location, name)
+		return location
+	}
+	for (const method of ["uniform1f", "uniform3fv", "uniform4fv"]) {
+		const original = prototype[method]
+		prototype[method] = function(location, value) {
+			window.uniforms[names.get(location)] = typeof value === "number" ? value : [...value]
+			original.call(this, location, value)
+		}
+	}
 })
 
-// the part of the pixels that differs visibly between two moments, each read at the place of the element at that moment
-const compareMoments = async (page, name, moments) => {
-	const shots = []
-	for (const progress of moments) {
-		await goToProgress(page, progress)
-		const { skipped, ...clip } = await getVisibleBox(getMedia(page, name))
-		const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
-		shots.push({ data, info, skipped: Math.round(skipped) })
-	}
-	const [before, after] = shots
-	const start = Math.max(before.skipped, after.skipped)
-	const end = Math.min(before.skipped + before.info.height, after.skipped + after.info.height)
-	const { width, channels } = before.info
-	expect(end - start).toBeGreaterThan(100)
-	let different = 0
-	for (let y = start; y < end; y++) for (let x = 0; x < width; x++) {
-		const a = ((y - before.skipped) * width + x) * channels
-		const b = ((y - after.skipped) * width + x) * channels
-		if ([0, 1, 2].some(channel => Math.abs(before.data[a + channel] - after.data[b + channel]) > 25)) different++
-	}
-	return different / ((end - start) * width)
+// the ends of the branches on the screen in pixels, from the place and size the blob is drawn with.
+// part: 1 is the end, less is closer to the middle
+const getEnds = async (page, part = 1) => {
+	const { uOffset: [x, y], uScale } = await page.evaluate(() => window.uniforms)
+	const { width, height } = page.viewportSize()
+	// the camera of renderer.js: 6 away, with a view of 35 degrees
+	const pixels = height / 2 / (6 * Math.tan(17.5 * Math.PI / 180))
+	const reach = BRANCH_END * uScale * part
+	return branches.map(branch => ({ x: width / 2 + (x + branch.x * reach) * pixels, y: height / 2 - (y + branch.y * reach) * pixels }))
 }
+
+const expectButtonsAtBranches = async page => {
+	const ends = await getEnds(page)
+	for (const [index, end] of ends.entries()) {
+		const { x, y, width, height } = await getButton(page, index).boundingBox()
+		const distance = Math.hypot(Math.max(x - end.x, 0, end.x - x - width), Math.max(y - end.y, 0, end.y - y - height))
+		expect(distance, projects[index].title).toBeLessThan(24)
+		// the name starts at its branch and goes away from it
+		const isLeft = branches[index].x < 0
+		expect(isLeft ? end.x - x - width : x - end.x).toBeGreaterThan(0)
+	}
+}
+
+// the mean color of a small square of the screen
+const readColor = async (page, { x, y }) => {
+	const { channels } = await sharp(await page.screenshot({ clip: { x: Math.round(x) - 2, y: Math.round(y) - 2, width: 4, height: 4 } })).stats()
+	return channels.slice(0, 3).map(({ mean }) => mean)
+}
+
+// The boxes of the lines of all text that the visitor can see. Not of the elements: those are often wider.
+const getTextBoxes = page => page.evaluate(() => {
+	const boxes = []
+	const walker = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT)
+	while (walker.nextNode()) {
+		const { currentNode: text } = walker
+		if (!text.data.trim() || !text.parentElement.checkVisibility({ visibilityProperty: true })) continue
+		const range = document.createRange()
+		range.selectNodeContents(text)
+		for (const { left, top, right, bottom } of range.getClientRects()) {
+			const [x, y] = [Math.max(left, 0), Math.max(top, 0)]
+			const [width, height] = [Math.min(right, innerWidth) - x, Math.min(bottom, innerHeight) - y]
+			if (width >= 1 && height >= 1) boxes.push({ name: text.data.trim(), x, y, width, height })
+		}
+	}
+	return boxes
+})
 
 // Gives the canvas a camera that sees three times as much. The middle third is then the real screen,
 // so the parts of the shape outside the screen can be counted too.
@@ -52,12 +122,8 @@ const zoomOut = page => page.addInitScript(() => {
 	}
 })
 
-// the part of the shape that is on screen, from 0 to 1. Landed, the image of the page is the shape.
+// the part of the shape that is on screen, from 0 to 1
 const getShapeOnScreen = page => page.evaluate(() => {
-	if (document.documentElement.dataset.work === "landed") {
-		const { top, bottom, height } = document.querySelector("[data-stop='work-first']").getBoundingClientRect()
-		return (Math.min(bottom, innerHeight) - Math.max(top, 0)) / height
-	}
 	const canvas = document.createElement("canvas")
 	const width = canvas.width = 900
 	const height = canvas.height = 900
@@ -76,56 +142,248 @@ const getShapeOnScreen = page => page.evaluate(() => {
 	return all && onScreen / all
 })
 
-// text with a shape behind it has more than one color when the text itself is invisible
-const expectNothingBehind = async (page, selector, moments) => {
-	await page.addStyleTag({ content: "header, main { visibility: hidden }" })
-	for (const progress of moments) {
-		await goToProgress(page, progress)
-		const boxes = await page.locator(selector).evaluateAll(items => items.map(item => {
-			const { left, top, right, bottom } = item.getBoundingClientRect()
-			return { x: left, y: Math.max(top, 0), width: right - left, height: Math.min(bottom, innerHeight) - Math.max(top, 0) }
-		}).filter(({ height }) => height >= 1))
-		for (const clip of boxes) {
-			const { channels } = await sharp(await page.screenshot({ clip })).stats()
-			expect.soft(Math.max(...channels.map(({ stdev }) => stdev)), `shape behind text at ${progress}`).toBe(0)
-		}
-	}
-}
-
-const range = (start, end, step = .05) =>
+const range = (start, end, step) =>
 	Array.from({ length: Math.round((end - start) / step) + 1 }, (_, index) => Number((start + index * step).toFixed(2)))
 
-test("hands over to the real image", async ({ page }) => {
-	await page.goto("/")
-	await expect(page.locator(".shape")).toBeVisible()
-	await goTo(page, "work-first")
-	await expect(page.locator("html")).toHaveAttribute("data-work", "landed")
-	await expect(page.locator(".shape")).toBeHidden()
-	expect(await getOpacity(getMedia(page, "work-first"))).toBe(1)
-	await goTo(page, "intro")
-	await expect(page.locator("html")).not.toHaveAttribute("data-work", "landed")
-	await expect(page.locator(".shape")).toBeVisible()
-	expect(await getOpacity(getMedia(page, "work-first"))).toBe(0)
+test("every button is at the end of its branch, also after resizing", async ({ page }) => {
+	test.skip(isNarrow(page), "on a narrow screen the buttons are in a list")
+	await recordUniforms(page)
+	await openWork(page)
+	await expectButtonsAtBranches(page)
+	for (const size of [{ width: 820, height: 1180 }, { width: 1100, height: 700 }]) {
+		await page.setViewportSize(size)
+		await goTo(page, "work")
+		// the drawing follows in the next frame
+		await expect(() => expectButtonsAtBranches(page)).toPass({ timeout: 2000 })
+	}
 })
 
-test("draws and uploads nothing while the images are in charge", async ({ page }) => {
+test("the blob is drawn where the branches are", async ({ page }) => {
+	await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+	await recordUniforms(page)
+	await openWork(page)
+	await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+	const isPage = color => color.every((value, channel) => Math.abs(value - [0xf0, 0xf0, 0xec][channel]) < 1)
+	for (const place of await getEnds(page, .9)) expect(isPage(await readColor(page, place))).toBe(false)
+	for (const place of await getEnds(page, 1.12)) expect(isPage(await readColor(page, place))).toBe(true)
+})
+
+test("the buttons are in a list below the blob, big enough for a finger", async ({ page }) => {
+	test.skip(!isNarrow(page), "on a wide screen the buttons are around the blob")
+	await openWork(page)
+	const blob = await page.locator(".blob").boundingBox()
+	let bottom = blob.y + blob.height
+	expect(blob.y).toBeGreaterThanOrEqual(0)
+	for (let index = 0; index < 4; index++) {
+		const box = await getButton(page, index).boundingBox()
+		expect(box.height).toBeGreaterThanOrEqual(44)
+		expect(box.y).toBeGreaterThanOrEqual(bottom)
+		bottom = box.y + box.height
+	}
+	// the blob and the four buttons fit in the screen together
+	expect(bottom).toBeLessThanOrEqual(page.viewportSize().height)
+})
+
+test("the branch of a button with the mouse or the focus on it turns green", async ({ page }) => {
+	await page.emulateMedia({ colorScheme: "light" })
+	await recordUniforms(page)
+	await openWork(page)
+	const [, , place] = await getEnds(page, .8)
+	const isGreen = async () => {
+		const [red, green] = await readColor(page, place)
+		return green - red > 20
+	}
+	expect(await isGreen()).toBe(false)
+	await getButton(page, 2).focus()
+	await expect.poll(isGreen).toBe(true)
+	const [first, , third] = await page.evaluate(() => window.uniforms.uBranches)
+	expect(first).toBe(0)
+	expect(third).toBeGreaterThan(0)
+	await getButton(page, 2).blur()
+	await expect.poll(isGreen).toBe(false)
+	if (isNarrow(page)) return
+	await getButton(page, 2).hover()
+	await expect.poll(isGreen).toBe(true)
+})
+
+test("a branch that is pointed at gets longer, but not behind its name", async ({ page }) => {
+	test.skip(isNarrow(page), "on a narrow screen the names are below the blob")
+	await recordUniforms(page)
+	await openWork(page)
+	await page.addStyleTag({ content: "header, main { opacity: 0 }" })
+	for (let index = 0; index < 4; index++) {
+		await getButton(page, index).focus()
+		await page.waitForFunction(index => window.uniforms.uBranches[index] > .99, index)
+		for (const { name, ...clip } of await getTextBoxes(page)) {
+			const { channels } = await sharp(await page.screenshot({ clip: { ...clip, x: clip.x - 4, width: clip.width + 8 } })).stats()
+			expect(Math.max(...channels.map(({ stdev }) => stdev)), `branch ${index} behind "${name}"`).toBe(0)
+		}
+	}
+})
+
+for (const [index, { title }] of projects.entries()) {
+	test(`${title} opens and closes with the mouse, Enter and Escape`, async ({ page }) => {
+		await openWork(page)
+		await expectClosed(page)
+		const height = await getHeight(page)
+		const top = await page.evaluate(() => scrollY)
+		const ways = [
+			[() => getButton(page, index).click(), () => getClose(page, index).click()],
+			[() => page.keyboard.press("Enter"), () => page.keyboard.press("Escape")],
+			[() => page.keyboard.press("Enter"), async () => {
+				await getClose(page, index).focus()
+				await page.keyboard.press("Enter")
+			}]
+		]
+		for (const [open, close] of ways) {
+			await open()
+			await expectOpen(page, index)
+			expect(await getHeight(page)).toBe(height)
+			await close()
+			await expectClosed(page)
+			// the next way starts from here, with Enter
+			await expect(getButton(page, index)).toBeFocused()
+			expect(await getHeight(page)).toBe(height)
+		}
+		expect(await page.evaluate(() => scrollY)).toBe(top)
+	})
+
+	test(`${title} fits in the screen, with the text next to or below the image`, async ({ page }) => {
+		await openWork(page)
+		await getButton(page, index).click()
+		const { width, height } = page.viewportSize()
+		const media = await getDetails(page, index).locator(".project-media").boundingBox()
+		const text = await getDetails(page, index).locator(".project-text").boundingBox()
+		const close = await getClose(page, index).boundingBox()
+		for (const box of [media, text, close]) {
+			expect(box.x).toBeGreaterThanOrEqual(0)
+			expect(box.y).toBeGreaterThanOrEqual(0)
+			expect(box.x + box.width).toBeLessThanOrEqual(width)
+			expect(box.y + box.height).toBeLessThanOrEqual(height)
+		}
+		if (isNarrow(page)) expect(text.y).toBeGreaterThanOrEqual(media.y + media.height)
+		else expect(text.x).toBeGreaterThanOrEqual(media.x + media.width)
+		expect(close.x).toBeGreaterThanOrEqual(text.x + text.width)
+		// on top of the other projects in the same place, so the links can be used
+		await getDetails(page, index).getByRole("link").first().click({ trial: true })
+	})
+}
+
+test("Escape also works when the focus has left the project", async ({ page }) => {
+	await openWork(page)
+	await getButton(page, 1).click()
+	await getTitle(page, 1).blur()
+	await page.keyboard.press("Escape")
+	await expectClosed(page)
+	await expect(getButton(page, 1)).toBeFocused()
+})
+
+test("only the video of the open project plays, from the start", async ({ page }) => {
+	await openWork(page)
+	expect(await allPaused(page)).toBe(true)
+	const withVideo = projects.map(({ video }, index) => video ? index : -1).filter(index => index >= 0)
+	expect(withVideo.length).toBe(2)
+	for (const index of withVideo) {
+		const video = getDetails(page, index).locator("video")
+		await getButton(page, index).click()
+		await expect.poll(() => isPlaying(video)).toBe(true)
+		expect(await video.evaluate(item => item.muted && item.loop)).toBe(true)
+		expect(await page.locator(".project video").evaluateAll(items => items.filter(item => !item.paused).length)).toBe(1)
+		await video.evaluate(item => item.currentTime = item.duration / 2)
+		await page.keyboard.press("Escape")
+		expect(await allPaused(page)).toBe(true)
+		await getButton(page, index).click()
+		expect(await video.evaluate(item => item.currentTime < item.duration / 4)).toBe(true)
+		await page.keyboard.press("Escape")
+	}
+	// a project without a video
+	await getButton(page, 0).click()
+	expect(await allPaused(page)).toBe(true)
+})
+
+test("shows the image and not the video with reduced motion, also when that changes", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await openWork(page)
+	await getButton(page, 2).click()
+	await expectOpen(page, 2)
+	const video = getDetails(page, 2).locator("video")
+	await expect(video).toBeHidden()
+	await expect(getDetails(page, 2).locator("img")).toBeVisible()
+	expect(await allPaused(page)).toBe(true)
+	await page.emulateMedia({ reducedMotion: "no-preference" })
+	await expect.poll(() => isPlaying(video)).toBe(true)
+	await expect(video).toBeVisible()
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await expect.poll(() => allPaused(page)).toBe(true)
+	await expect(video).toBeHidden()
+})
+
+test("closes when the visitor scrolls on, and moves the focus only when it was in the project", async ({ page }) => {
+	await openWork(page)
+	const height = await getHeight(page)
+	for (const name of ["stack", "about"]) {
+		await goTo(page, "work")
+		await getButton(page, 3).click()
+		await expect.poll(() => isPlaying(getDetails(page, 3).locator("video"))).toBe(true)
+		await goTo(page, name)
+		await expectClosed(page)
+		await expect(getButton(page, 3)).toBeFocused()
+		expect(await allPaused(page)).toBe(true)
+		expect(await getHeight(page)).toBe(height)
+	}
+	await goTo(page, "work")
+	await getButton(page, 3).click()
+	const link = page.getByRole("link", { name: "More on GitHub" })
+	await link.focus()
+	await goTo(page, "stack")
+	await expectClosed(page)
+	await expect(link).toBeFocused()
+})
+
+test("stays open while the visitor scrolls a little", async ({ page }) => {
+	await openWork(page)
+	await getButton(page, 0).click()
+	for (const progress of [WORK - .15, WORK + .15]) {
+		await goToProgress(page, progress)
+		await expectOpen(page, 0)
+	}
+})
+
+test("a button that is pressed before Work is in its place brings the project into the screen", async ({ page }) => {
+	await page.goto("/")
+	await goToProgress(page, WORK - .3)
+	// with the keyboard, because a click scrolls by itself
+	await getButton(page, 1).evaluate(button => button.focus({ preventScroll: true }))
+	await page.keyboard.press("Enter")
+	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+	await expectOpen(page, 1)
+	await expect(getDetails(page, 1)).toBeInViewport({ ratio: .99 })
+})
+
+test("the link in the header goes to the closed blob", async ({ page }) => {
+	await page.goto("/")
+	await page.getByRole("banner").getByRole("link", { name: "Work" }).click()
+	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true" && scrollY > 0)
+	for (let index = 0; index < 4; index++) await expect(getButton(page, index)).toBeInViewport()
+	await expectClosed(page)
+	await expect(page.locator(".blob")).toBeInViewport({ ratio: .99 })
+})
+
+test("draws and uploads nothing while a project is open", async ({ page }) => {
 	await page.addInitScript(() => {
-		window.calls = { drawElements: 0, texImage2D: 0 }
-		for (const name of Object.keys(window.calls)) {
+		window.calls = 0
+		for (const name of ["drawElements", "texImage2D"]) {
 			const original = WebGL2RenderingContext.prototype[name]
 			WebGL2RenderingContext.prototype[name] = function(...options) {
-				window.calls[name]++
+				window.calls++
 				original.apply(this, options)
 			}
 		}
 	})
-	const getCalls = () => page.evaluate(() => ({ ...window.calls }))
-	await page.goto("/")
-	await goTo(page, "work-first")
-	const landed = await getCalls()
-	await goTo(page, "work-last")
-	const video = getMedia(page, "work-last").locator("video")
-	await expect.poll(() => video.evaluate(item => item.currentTime)).toBeGreaterThan(.2)
+	const getCalls = () => page.evaluate(() => window.calls)
+	await openWork(page)
+	await getButton(page, 3).click()
+	const before = await getCalls()
 	// keeps the loop of the shape running, while a video plays
 	await page.evaluate(async () => {
 		for (let count = 0; count < 30; count++) {
@@ -133,237 +391,106 @@ test("draws and uploads nothing while the images are in charge", async ({ page }
 			await new Promise(requestAnimationFrame)
 		}
 	})
-	expect(await getCalls()).toEqual(landed)
-	await goToProgress(page, 3.3)
-	const left = await getCalls()
-	expect(left.drawElements).toBeGreaterThan(landed.drawElements)
-	expect(left.texImage2D).toBeGreaterThan(landed.texImage2D)
-})
-
-// Scrolls in steps of 25 pixels per frame, which is 1500 pixels per second. Returns the box of the shape and the box of
-// the image at the moment the shape takes over from the image, or the other way around.
-const scrollPastHandover = (page, imageName, targetName) => page.evaluate(async ([imageName, targetName]) => {
-	const root = document.documentElement
-	const canvas = document.querySelector(".shape")
-	const image = document.querySelector(`[data-stop="${imageName}"]`)
-	const target = document.querySelector(`[data-stop="${targetName}"]`).getBoundingClientRect()
-	const goal = scrollY + target.top + target.height / 2 - innerHeight / 2
-	const wasLanded = root.dataset.work === "landed"
-	const getBoxes = () => {
-		const { uOffset: [x, y], uScale, uPanelHeight } = window.uniforms
-		// the camera of renderer.js: 6 away, with a view of 35 degrees. The panel is 2.4 wide.
-		const pixels = canvas.clientHeight / 2 / (6 * Math.tan(17.5 * Math.PI / 180))
-		const [width, height] = [2.4 * uScale * pixels, uPanelHeight * uScale * pixels]
-		const box = image.getBoundingClientRect()
-		return {
-			shape: [canvas.clientWidth / 2 + x * pixels - width / 2, canvas.clientHeight / 2 - y * pixels - height / 2, width, height],
-			image: [box.left, box.top, box.width, box.height]
-		}
-	}
-	let boxes
-	while (!boxes) {
-		const before = getBoxes()
-		const distance = goal - scrollY
-		scrollBy({ top: Math.sign(distance) * Math.min(Math.abs(distance), 25), behavior: "instant" })
-		await new Promise(requestAnimationFrame)
-		// the loop of the shape has its turn in the same frame, maybe after this one
-		await new Promise(resolve => setTimeout(resolve))
-		const isLanded = root.dataset.work === "landed"
-		if (wasLanded && !isLanded) boxes = getBoxes()
-		// nothing is drawn anymore in the frame of the landing, so this is the last drawing before it
-		if (!wasLanded && isLanded) boxes = before
-	}
-	return boxes
-}, [imageName, targetName])
-
-const recordUniforms = page => page.addInitScript(() => {
-	window.uniforms = {}
-	const { prototype } = WebGL2RenderingContext
-	const names = new Map()
-	const { getUniformLocation } = prototype
-	prototype.getUniformLocation = function(program, name) {
-		const location = getUniformLocation.call(this, program, name)
-		names.set(location, name)
-		return location
-	}
-	for (const method of ["uniform1f", "uniform3fv"]) {
-		const original = prototype[method]
-		prototype[method] = function(location, value) {
-			window.uniforms[names.get(location)] = typeof value === "number" ? value : [...value]
-			original.call(this, location, value)
-		}
-	}
-})
-
-for (const [image, from, to] of [
-	["work-first", "work-first", "about"], ["work-first", "about", "work-first"],
-	["work-last", "work-last", "stack"], ["work-last", "stack", "work-last"]
-]) {
-	test(`doesn't jump at the image while scrolling from ${from} to ${to}`, async ({ page }) => {
-		await recordUniforms(page)
-		await page.goto("/")
-		await goTo(page, from)
-		const boxes = await scrollPastHandover(page, image, to)
-		boxes.shape.forEach((value, index) => expect(Math.abs(value - boxes.image[index]), JSON.stringify(boxes)).toBeLessThan(8))
-	})
-}
-
-test("never hides an image with reduced motion", async ({ page }) => {
-	await page.goto("/")
-	await goTo(page, "stack")
-	expect(await getOpacity(getMedia(page, "work-last"))).toBe(0)
-	// also when it is switched on while the page is open
-	await page.emulateMedia({ reducedMotion: "reduce" })
-	expect(await getOpacity(getMedia(page, "work-last"))).toBe(1)
-	for (const [from, to] of [["about", "work-first"], ["work-last", "stack"]]) {
-		await goTo(page, from)
-		const hidden = await page.evaluate(async to => {
-			const target = document.querySelector(`[data-stop="${to}"]`)
-			const hidden = []
-			while (target.getBoundingClientRect().top > 0) {
-				scrollBy({ top: 60, behavior: "instant" })
-				await new Promise(requestAnimationFrame)
-				await new Promise(requestAnimationFrame)
-				for (const item of document.querySelectorAll(".project-media")) {
-					const { top, bottom } = item.getBoundingClientRect()
-					if (bottom > 0 && top < innerHeight && getComputedStyle(item).opacity !== "1") hidden.push(scrollY)
-				}
-			}
-			return hidden
-		}, to)
-		expect(hidden).toEqual([])
-	}
-})
-
-test("lands exactly on the image", async ({ page }) => {
-	await page.goto("/")
-	expect(await compareMoments(page, "work-first", [1.79, 1.81])).toBeLessThanOrEqual(.03)
-})
-
-test("leaves exactly from the last image", async ({ page }) => {
-	await page.goto("/")
-	await page.getByRole("button", { name: "Pause videos" }).click()
-	expect(await compareMoments(page, "work-last", [3.19, 3.21])).toBeLessThanOrEqual(.03)
-})
-
-test("takes over the frame of the video", async ({ page }) => {
-	await page.goto("/")
-	await goTo(page, "work-last")
-	const video = getMedia(page, "work-last").locator("video")
-	await expect.poll(() => video.evaluate(item => item.currentTime)).toBeGreaterThan(.5)
-	// a frame that doesn't change anymore. A pause alone isn't enough, the page starts the video again
-	await video.evaluate(async item => {
-		item.play = async () => {}
-		item.pause()
-		const seeked = new Promise(resolve => item.addEventListener("seeked", resolve, { once: true }))
-		item.currentTime = item.duration / 2
-		await seeked
-	})
-	expect(await compareMoments(page, "work-last", [3.19, 3.21])).toBeLessThanOrEqual(.03)
-})
-
-test("leaves no image hidden after a jump", async ({ page }) => {
-	await page.goto("/")
-	for (const name of ["contact", "work-last", "work-first", "contact", "work-first"]) {
-		await goTo(page, name)
-		const opacities = await page.locator(".project-media").evaluateAll(items => items.filter(item => {
-			const { top, bottom } = item.getBoundingClientRect()
-			return bottom > 0 && top < innerHeight
-		}).map(item => getComputedStyle(item).opacity))
-		if (name !== "contact") expect(opacities.length).toBeGreaterThan(0)
-		expect(opacities.every(opacity => opacity === "1"), `an image is hidden at ${name}`).toBe(true)
-	}
-})
-
-test("shows the first image right away when coming from below", async ({ page }) => {
-	await page.goto("/")
-	await goTo(page, "contact")
-	expect(await getOpacity(getMedia(page, "work-first"))).toBe(1)
-})
-
-test("shows the first image after the link in the header", async ({ page }) => {
-	await page.goto("/")
-	await page.getByRole("banner").getByRole("link", { name: "Work" }).click()
-	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true" && scrollY > 0)
-	await expect(getMedia(page, "work-first")).toBeInViewport()
-	await expect(page.locator("html")).toHaveAttribute("data-work", "landed")
-	expect(await getOpacity(getMedia(page, "work-first"))).toBe(1)
-})
-
-test("stays aligned after resizing", async ({ page }) => {
-	await page.goto("/")
-	await goTo(page, "work-first")
-	await page.setViewportSize({ width: 900, height: 700 })
-	expect(await compareMoments(page, "work-first", [1.79, 1.81])).toBeLessThanOrEqual(.03)
+	expect(await getCalls()).toBe(before)
+	await page.keyboard.press("Escape")
+	await expect.poll(getCalls).toBeGreaterThan(before)
 })
 
 test("works when an image fails", async ({ page }) => {
 	const errors = []
 	page.on("pageerror", error => errors.push(error.message))
 	await page.route(/team-squad-page/, route => route.abort())
-	await page.emulateMedia({ colorScheme: "light" })
-	await page.goto("/")
-	await goToProgress(page, 1.7)
-	// a place on the panel, next to and below the text of Work
-	const { width, height } = page.viewportSize()
-	const clip = { x: Math.round(width * .6), y: Math.round(height * .9), width: 10, height: 10 }
-	const { channels } = await sharp(await page.screenshot({ clip })).stats()
-	// the color of the panel in stops.js, #dcdeda
-	expect(channels.slice(0, 3).map(({ mean }) => mean)).toEqual([0xdc, 0xde, 0xda])
-	await goTo(page, "work-first")
+	await openWork(page)
+	await getButton(page, 1).click()
+	await expectOpen(page, 1)
+	// the place of the image stays as big as it was
+	const { width, height } = await getDetails(page, 1).locator(".project-media").boundingBox()
+	expect(Math.abs(width / height - 2880 / 1982)).toBeLessThan(.02)
+	await expect(getDetails(page, 1).getByRole("link", { name: "Visit site" })).toBeVisible()
 	expect(errors).toEqual([])
-	await expect(page.getByAltText("Screenshot of Squad page")).toBeVisible()
-	expect(await getOpacity(getMedia(page, "work-first"))).toBe(1)
 })
 
-test("shows every image on paper", async ({ page }) => {
-	await page.goto("/")
-	await goTo(page, "about")
-	expect(await getOpacity(getMedia(page, "work-first"))).toBe(0)
-	await page.emulateMedia({ media: "print" })
-	expect(await getOpacity(getMedia(page, "work-first"))).toBe(1)
-	await expect(page.locator(".shape")).toBeHidden()
-	await expect(page.locator("#stack hr")).toBeVisible()
-})
-
-test("hides no image when nothing is ever drawn", async ({ page }) => {
+test("opens a project when nothing is ever drawn", async ({ page }) => {
 	await page.addInitScript(() => window.requestAnimationFrame = () => 1)
 	await page.goto("/")
 	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
-	for (const name of ["work-first", "work-last"]) expect(await getOpacity(getMedia(page, name))).toBe(1)
+	await getButton(page, 0).click()
+	await expectOpen(page, 0)
 })
 
-test("stays in view from About to the first project", async ({ page }) => {
+test("shows all four projects on paper, closed or open", async ({ page }) => {
+	await openWork(page)
+	for (const isOpen of [false, true]) {
+		if (isOpen) await getButton(page, 2).click()
+		await page.emulateMedia({ media: "print" })
+		await expectPlainList(page)
+		await expect(page.locator(".shape")).toBeHidden()
+		await expect(page.locator("#stack hr")).toBeVisible()
+		await page.emulateMedia({ media: "screen" })
+	}
+})
+
+// what has the focus when the context is lost, and what has it after that and after the restore
+for (const [place, getFocused] of [["title", getTitle], ["close button", getClose]]) {
+	test(`is the plain list after a lost context with a project open and the focus on the ${place}`, async ({ page }) => {
+		const errors = collectErrors(page)
+		await openWork(page)
+		await getButton(page, 2).click()
+		await getFocused(page, 2).focus()
+		await page.evaluate(() => new Promise(resolve => {
+			const canvas = document.querySelector(".shape")
+			canvas.addEventListener("webglcontextlost", () => resolve(), { once: true })
+			window.contextLoser = canvas.getContext("webgl2").getExtension("WEBGL_lose_context")
+			window.contextLoser.loseContext()
+		}))
+		await expect(page.locator("html")).not.toHaveAttribute("data-project")
+		await expectPlainList(page)
+		await expect(getTitle(page, 2)).toBeFocused()
+		expect(await allPaused(page)).toBe(true)
+		await page.evaluate(() => window.contextLoser.restoreContext())
+		await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
+		await expectClosed(page)
+		await expect(getButton(page, 2)).toBeFocused()
+		await page.keyboard.press("Enter")
+		await expectOpen(page, 2)
+		expect(errors).toEqual([])
+	})
+}
+
+test("the focus on a branch goes to its project when the context is lost", async ({ page }) => {
+	await openWork(page)
+	await getButton(page, 1).focus()
+	await page.evaluate(() => document.querySelector(".shape").getContext("webgl2").getExtension("WEBGL_lose_context").loseContext())
+	await expect(page.locator("html")).not.toHaveAttribute("data-shape")
+	await expect(getTitle(page, 1)).toBeFocused()
+})
+
+test("stays in view from About until it is a line", async ({ page }) => {
 	await zoomOut(page)
 	await page.goto("/")
-	for (const progress of range(1, 2)) {
+	// after that it is a line, too thin to count
+	for (const progress of range(1, 2.5, .1)) {
 		await goToProgress(page, progress)
 		expect.soft(await getShapeOnScreen(page), `part of the shape on screen at ${progress}`).toBeGreaterThanOrEqual(.6)
 	}
 })
 
-test("opens into the image of the first project, in full view", async ({ page }) => {
-	await zoomOut(page)
+for (const size of [null, { width: 820, height: 1180 }]) test(`touches no text from About to Tech stack${size ? " on a tablet" : ""}`, async ({ page }) => {
+	test.skip(size && isNarrow(page), "sets its own size")
+	if (size) await page.setViewportSize(size)
 	await page.goto("/")
-	const shrink = picture => picture.resize(48, 32, { fit: "fill" }).flatten().raw().toBuffer()
-	await goToProgress(page, 1.5)
-	expect(await getShapeOnScreen(page)).toBeGreaterThan(.95)
-	const drawing = await page.locator(".shape").evaluate(canvas => canvas.toDataURL().split(",")[1])
-	// without the empty space around the shape
-	const shape = await shrink(sharp(await sharp(Buffer.from(drawing, "base64")).trim().toBuffer()))
-	await goTo(page, "work-first")
-	const { skipped, ...clip } = await getVisibleBox(getMedia(page, "work-first"))
-	const image = await shrink(sharp(await page.screenshot({ clip })))
-	const difference = shape.reduce((sum, value, index) => sum + Math.abs(value - image[index]), 0) / shape.length
-	expect(difference).toBeLessThan(10)
-})
-
-test("passes the text of Work without touching it", async ({ page }) => {
-	await page.goto("/")
-	await expectNothingBehind(page, "#about h2, #about li, .work-intro > *, .project:first-child .project-text > *", range(1, 1.75))
-})
-
-test("leaves the last project without touching text", async ({ page }) => {
-	await page.goto("/")
-	await expectNothingBehind(page, ".project:last-child .project-text > *, #stack h2, #stack h3, #stack li", range(3.25, 4))
+	await page.locator("html[data-shape]").waitFor()
+	// not visibility: that is how the page itself hides text
+	await page.addStyleTag({ content: "header, main { opacity: 0 }" })
+	let checked = 0
+	for (const progress of range(1, 3, .1)) {
+		await goToProgress(page, progress)
+		for (const { name, ...clip } of await getTextBoxes(page)) {
+			checked++
+			// text with a shape behind it has more than one color when the text itself is invisible
+			const { channels } = await sharp(await page.screenshot({ clip })).stats()
+			expect.soft(Math.max(...channels.map(({ stdev }) => stdev)), `shape behind "${name}" at ${progress}`).toBe(0)
+		}
+	}
+	expect(checked).toBeGreaterThan(50)
 })

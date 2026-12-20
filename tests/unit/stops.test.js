@@ -4,9 +4,9 @@ import { stops, getStop, mixStops } from "../../src/shape/stops.js"
 
 const byName = name => stops.find(stop => stop.name === name)
 
-test("the stops follow the nine stops of the page", () => {
+test("the stops follow the eight stops of the page", () => {
 	assert.deepEqual(stops.map(stop => stop.name),
-		["intro", "about", "work-first", "work-last", "stack", "music", "clothing", "cars", "contact"])
+		["intro", "about", "work", "stack", "music", "clothing", "cars", "contact"])
 })
 
 test("a stop without wave takes the wave of the other one", () => {
@@ -44,7 +44,7 @@ test("a narrow screen merges its values over the wide ones", () => {
 })
 
 test("a tracked stop takes its place from the page", () => {
-	for (const name of ["work-first", "work-last", "stack"]) {
+	for (const name of ["work", "stack"]) {
 		const stop = getStop(stops.findIndex(item => item.name === name), true)
 		assert.equal(stop.isTracked, true)
 		for (const key of ["at", "size", "fit"]) assert.equal(key in stop, false)
@@ -52,11 +52,11 @@ test("a tracked stop takes its place from the page", () => {
 })
 
 test("the globe is there at intro and about and fades out to the other stops", () => {
-	const [intro, about, work] = ["intro", "about", "work-first"].map(byName)
+	const [intro, about, work] = ["intro", "about", "work"].map(byName)
 	assert.equal(intro.globe, 1)
 	assert.equal(about.globe, 1)
 	assert.equal(mixStops(intro, about, .5, "light").globe, 1)
 	assert.equal(mixStops(about, work, .5, "light").globe, .5)
-	for (const name of ["work-first", "work-last", "stack", "music", "clothing", "cars", "contact"])
+	for (const name of ["work", "stack", "music", "clothing", "cars", "contact"])
 		assert.equal(byName(name).globe, 0)
 })

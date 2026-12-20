@@ -1,5 +1,7 @@
+import { expect } from "@playwright/test"
+
 // the stops of the shape, in the order of the page
-export const names = ["intro", "about", "work-first", "work-last", "stack", "music", "clothing", "cars", "contact"]
+export const names = ["intro", "about", "work", "stack", "music", "clothing", "cars", "contact"]
 
 const waitForProgress = (page, progress) => page.waitForFunction(progress => {
 	const { resting, progress: current } = document.querySelector(".shape").dataset
@@ -38,4 +40,22 @@ export const collectErrors = page => {
 	page.on("pageerror", error => errors.push(error.message))
 	page.on("console", message => message.type() === "error" && errors.push(message.text()))
 	return errors
+}
+
+// Work without the shape: four projects below each other with image, text and links, and no buttons
+export const expectPlainList = async page => {
+	await expect(page.locator(".project")).toHaveCount(4)
+	// as wide as the page allows, also before an image has loaded
+	const widths = await page.locator(".project-media").evaluateAll(items => items.map(item => [item.clientWidth, item.closest("#work").clientWidth]))
+	for (const [media, section] of widths) expect(media).toBeGreaterThan(section * .7)
+	const tops = []
+	for (const project of await page.locator(".project").all()) {
+		await expect(project.locator("img")).toBeVisible()
+		await expect(project.getByRole("heading", { level: 3 })).toBeVisible()
+		for (const text of await project.locator(".project-text p").all()) await expect(text).toBeVisible()
+		await expect(project.getByRole("link", { name: /^GitHub/ })).toBeVisible()
+		tops.push((await project.boundingBox()).y)
+	}
+	for (let index = 1; index < 4; index++) expect(tops[index]).toBeGreaterThan(tops[index - 1] + 100)
+	await expect(page.locator("#work button:visible")).toHaveCount(0)
 }

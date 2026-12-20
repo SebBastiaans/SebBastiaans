@@ -2,25 +2,20 @@ import { forms } from "./forms.js"
 import { isInsideCircle, START_LONGITUDE, turnGlobe } from "./globe.js"
 import landUrl from "../assets/land.png?url"
 import { clamp, mix } from "./numbers.js"
-import { createPicture } from "./picture.js"
+import { createProjects } from "./projects.js"
 import { MEASURED_FRAMES, nextQuality, startQuality } from "./quality.js"
 import { createRenderer, DISTANCE, HALF_HEIGHT } from "./renderer.js"
-import { approach, findProgress, findPart, findSegment, isLanded, REST, splitMix } from "./scroll.js"
+import { approach, findProgress, findPart, findSegment, REST, splitMix } from "./scroll.js"
 import { getStop, mixStops, stops } from "./stops.js"
 
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
-const panelWidth = forms[formIndexes.panel].width
-const [firstProject, lastProject] = ["work-first", "work-last"].map(name => stops.findIndex(stop => stop.name === name))
+const work = stops.findIndex(({ name }) => name === "work")
 // in pixels, between the shape and the text it passes
 const GUTTER = 24
-// while it passes text, a panel is at most this part of the screen high
-const PASSING_HEIGHT = .55
-// on a narrow screen the panel may be this much wider than the space next to the text, the rest is off the screen
+// on a narrow screen the shape may be this much wider than the space next to the text, the rest is off the screen
 const PASSING_OVERFLOW = 1.2
-// at least this part of the shape stays above the bottom of the screen
-const IN_VIEW = .63
-// just before the landing, as a part of the way: from here on the shape moves exactly along with the page
-const ARRIVAL = REST + .015
+// while it passes text, the middle of the shape stays above this part of the height of the screen
+const LOWEST = .8
 
 // the cyberpunk look comes and goes in this many seconds, and the glitch at its start takes this long
 const CYBER_SECONDS = .4
@@ -89,7 +84,11 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
 	const narrowScreen = matchMedia("(width < 800px)")
-	const elements = stops.map(({ name }) => document.querySelector(`[data-stop="${name}"]`))
+	const canHover = matchMedia("(hover: hover)")
+	const stopElements = stops.map(({ name }) => document.querySelector(`[data-stop="${name}"]`))
+	// where a tracked form lies
+	const formElements = stops.map(({ element }, index) => element ? document.querySelector(element) : stopElements[index])
+	const branchButtons = [...document.querySelectorAll(".branch")]
 	const myWorld = document.querySelector(".my-world")
 
 	// visible first: a hidden canvas has no size
@@ -101,7 +100,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	}
 
 	const passedTexts = stops.map(({ passing }) => passing && [...document.querySelectorAll(passing.text)])
-	const showPicture = createPicture(renderer, [elements[firstProject], elements[lastProject]])
 
 	let centers
 	let halfWidth
@@ -123,9 +121,11 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	// the circle of the globe on the screen, only while the form is still completely the sphere
 	let circle = null
 	let cyberTarget = 0
+	// how much every branch of the blob is pointed at, from 0 to 1
+	let pointed = branchButtons.map(() => 0)
 
 	function measureStops() {
-		centers = elements.map(element => {
+		centers = stopElements.map(element => {
 			const box = element.getBoundingClientRect()
 			return box.top + scrollY + box.height / 2
 		})
@@ -161,15 +161,14 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		return {
 			x: ((left + width / 2) / canvas.clientWidth * 2 - 1) * halfWidth,
 			y: (1 - (top + height / 2) / canvas.clientHeight * 2) * HALF_HEIGHT,
-			scale: width / canvas.clientWidth * 2 * halfWidth / forms[formIndexes[form]].width,
-			panelHeight: form === "panel" ? panelWidth * height / width : undefined
+			scale: width / canvas.clientWidth * 2 * halfWidth / forms[formIndexes[form]].width
 		}
 	}
 
 	// where the form of a stop is and how big, in the units of the forms
 	function getPose(index) {
 		const stop = getStop(index, narrowScreen.matches)
-		if (stop.isTracked) return toPose(snapToPixels(elements[index].getBoundingClientRect()), stop.form)
+		if (stop.isTracked) return toPose(snapToPixels(formElements[index].getBoundingClientRect()), stop.form)
 		return {
 			x: stop.at[0] * halfWidth,
 			y: stop.at[1] * HALF_HEIGHT,
@@ -177,74 +176,46 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		}
 	}
 
-	// the panel in the middle of the screen, next to the text that the shape passes after this stop
-	// aside: 0 is at the width of the project, 1 is completely next to the text
-	function getPassingPose(index, aside) {
-		const media = elements[index === lastProject ? lastProject : firstProject].getBoundingClientRect()
-		const ratio = media.height / media.width
-		const freeLeft = Math.max(...passedTexts[index].map(text => text.getBoundingClientRect().right)) + GUTTER
-		const space = (canvas.clientWidth - freeLeft - GUTTER) * (narrowScreen.matches ? PASSING_OVERFLOW : 1)
-		const left = mix(media.left, freeLeft, aside)
-		const width = mix(media.width, Math.min(space, innerHeight * PASSING_HEIGHT / ratio), aside)
-		const height = width * ratio
-		return toPose({ left, top: (innerHeight - height) / 2, width, height }, "panel")
+	// the middle and the width of the free space next to the text that the shape passes after this stop
+	function getFreeSpace(index, shapeWidth) {
+		const toUnits = 2 * halfWidth / canvas.clientWidth
+		const left = Math.max(...passedTexts[index].map(text => text.getBoundingClientRect().right)) + GUTTER
+		const space = (canvas.clientWidth - left - GUTTER) * (narrowScreen.matches ? PASSING_OVERFLOW : 1)
+		const width = Math.min(space, shapeWidth / toUnits)
+		// in the middle of the screen when the text leaves room for that
+		return { x: Math.max(left + width / 2, canvas.clientWidth / 2) * toUnits - halfWidth, width: width * toUnits }
 	}
 
 	// From one stop to the next one, along the free space next to the text in between
 	function mixPassing(from, to, start, end, whole) {
-		const { change, widthOut, topOut, aside, topIn, widthIn } = getStop(from, narrowScreen.matches).passing
+		const { change, aside, middle, down, arrive, home } = getStop(from, narrowScreen.matches).passing
+		const [fromWidth, toWidth] = [from, to].map(index => forms[formIndexes[stops[index].form]].width)
 		const amount = findPart(whole, change)
-		const toFree = findPart(whole, widthOut)
-		const toEnd = findPart(whole, widthIn)
-		const free = getPassingPose(from, aside ? findPart(whole, aside) : 1)
-		const { panelHeight } = free
-		const heights = { sphere: 2, panel: panelHeight, wave: 0 }
-		const getWidth = (pose, form) => pose.scale * forms[formIndexes[form]].width
-		const getTop = (pose, form) => pose.y + pose.scale * heights[form] / 2
-		const [fromForm, toForm] = [stops[from].form, stops[to].form]
-
-		const width = mix(mix(getWidth(start, fromForm), getWidth(free, "panel"), toFree), getWidth(end, toForm), toEnd)
-		const scale = width / mix(forms[formIndexes[fromForm]].width, forms[formIndexes[toForm]].width, amount)
-		const height = scale * mix(heights[fromForm], heights[toForm], amount)
-		// a line has no height, so it waits in the middle of the panel
-		const freeTop = mix(free.y, getTop(free, "panel"), height / (getWidth(free, "panel") * panelHeight / panelWidth))
-		// shift: how much higher or lower the page is, which moves the stops that follow an element
-		const getShapeTop = shift => mix(
-			mix(getTop(start, fromForm) + (stops[from].isTracked ? shift : 0), freeTop, findPart(whole, topOut)),
-			getTop(end, toForm) + shift,
-			findPart(whole, topIn)
-		)
-		const top = getShapeTop(0) + getRaise(from, to, height, getShapeTop)
-		return { amount, x: mix(mix(start.x, free.x, toFree), end.x, toEnd), y: top - height / 2, scale, panelHeight }
-	}
-
-	// How far up the shape has to go to stay in view, because the next stop is still below the screen for a while.
-	// Measured as if the page is where the progress is. While scrolling the page is further than that, and then the shape
-	// would be pulled away from the image at the landing.
-	function getRaise(from, to, height, getShapeTop) {
-		const distance = centers[to] - centers[from]
-		const restingMiddle = centers[from] + (progress - from) * distance
-		const shift = (restingMiddle - scrollY - innerHeight / 2) / canvas.clientHeight * 2 * HALF_HEIGHT
-		// no more in view than the next stop itself on arrival
-		const box = elements[to].getBoundingClientRect()
-		const arrival = (innerHeight / 2 + box.height / 2 - ARRIVAL * distance) / box.height
-		// on a phone the canvas goes on behind the address bar, so its bottom can be lower than the one of the screen
-		const bottom = (1 - innerHeight / canvas.clientHeight * 2) * HALF_HEIGHT
-		return Math.max(0, bottom + height * Math.min(IN_VIEW, arrival) - getShapeTop(shift))
+		const toFree = findPart(whole, aside)
+		const toHome = findPart(whole, home)
+		const free = getFreeSpace(from, start.scale * fromWidth)
+		const width = mix(mix(start.scale * fromWidth, free.width, toFree), end.scale * toWidth, toHome)
+		const y = mix(mix(start.y, 0, findPart(whole, middle)), end.y, findPart(whole, down))
+		// The next stop is still below the screen for a while. On a phone the canvas goes on behind the address bar, so
+		// its height can be more than the one of the screen.
+		const lowest = (1 - 2 * LOWEST * innerHeight / canvas.clientHeight) * HALF_HEIGHT
+		return {
+			amount,
+			x: mix(mix(start.x, free.x, toFree), end.x, toHome),
+			y: mix(Math.max(y, lowest), y, findPart(whole, arrive)),
+			scale: width / mix(fromWidth, toWidth, amount)
+		}
 	}
 
 	// From one stop straight to the next one
 	function mixPoses(from, start, end, whole) {
 		// amount: how far the form is. heightAmount: how far the shape is on its way up or down.
 		const [heightAmount, amount] = stops[from].movesFirst ? splitMix(whole) : [whole, whole]
-		// a stop without a panel takes the height of the other one, between two other forms it isn't used
-		const startHeight = start.panelHeight ?? end.panelHeight ?? 0
 		return {
 			amount,
 			x: mix(start.x, end.x, amount),
 			y: mix(start.y, end.y, heightAmount),
-			scale: mix(start.scale, end.scale, amount),
-			panelHeight: mix(startHeight, end.panelHeight ?? startHeight, amount)
+			scale: mix(start.scale, end.scale, amount)
 		}
 	}
 
@@ -284,11 +255,22 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		cyber.value = isStill ? target : cyber.value + clamp(target - cyber.value, -reach, reach)
 	}
 
+	// The branch of a button with the mouse or the focus on it, only while the blob is in its place. A finger leaves its
+	// hover behind after a tap, so that doesn't count.
+	function updatePointed(delta, isStill) {
+		const isAtWork = Math.abs(progress - work) <= REST
+		const selector = canHover.matches ? ":hover, :focus-visible" : ":focus-visible"
+		pointed = pointed.map((value, index) => {
+			const target = isAtWork && branchButtons[index].matches(selector) ? 1 : 0
+			return isStill ? target : approach(value, target, delta, 8)
+		})
+	}
+
 	function createState() {
 		const { from, to, mix: whole } = findSegment(progress, stops.length)
 		const start = getPose(from)
 		const end = getPose(to)
-		const { amount, x, y, scale, panelHeight } = stops[from].passing
+		const { amount, x, y, scale } = stops[from].passing
 			? mixPassing(from, to, start, end, whole)
 			: mixPoses(from, start, end, whole)
 		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
@@ -311,7 +293,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 			presence,
 			wind,
 			sweep: Math.sin(time * .35 + .6) * .9 + mouse.smoothX * .3,
-			panelHeight,
+			branches: pointed,
+			// the panel isn't used on the page now
+			panelHeight: 0,
 			isDark: theme === "dark"
 		}
 	}
@@ -322,30 +306,30 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		const delta = Math.min(elapsed / 1000, .05)
 		lastFrame = now
 		const isStill = reducedMotion.matches
-		const scrolled = findProgress(scrollY + innerHeight / 2, centers)
+		const scrolled = getScrolled()
+		// the visitor goes on to another section
+		if (Math.abs(scrolled - work) > REST) projects.close()
 		const target = isStill ? Math.round(scrolled) : scrolled
 		progress = progress === null || isStill ? target : approach(progress, target, delta, 7)
 		updateMotion(delta, isStill)
-		const landed = isLanded(progress, firstProject, lastProject)
+		updatePointed(delta, isStill)
+		const isCovered = projects.getOpen() !== null
 		const isResting = Math.abs(progress - target) < .004
-		// when the page is landed the images are in charge and nothing is drawn
-		const state = landed ? null : createState()
+		// an open project is in the place of the blob, so nothing is drawn
+		const state = isCovered ? null : createState()
 		updateCyber(delta, isStill, state)
 		if (state) {
 			// before the drawing: a new resolution clears the canvas
 			if (followsDrawnFrame && elapsed <= LONGEST_FRAME) measure(elapsed)
-			showPicture(progress < firstProject ? 0 : 1)
 			renderer.draw({ ...state, cyber: cyber.value, glitch: cyber.glitch })
 		}
-		followsDrawnFrame = !landed && !isStill
-		// after the drawing: the shape and the image of the page change places in the same frame
-		root.dataset.work = landed ? "landed" : progress < firstProject ? "before" : "after"
+		followsDrawnFrame = !isCovered && !isStill
 		canvas.dataset.progress = progress
 		canvas.dataset.longitude = globe.longitude
 		canvas.dataset.cyber = cyber.value
 		canvas.dataset.resting = isResting
-		// landed and at rest there is nothing to do until the next scroll, but the look still has to fade out
-		if (!isStill && !(landed && isResting && cyber.value === cyberTarget)) requestDraw()
+		// covered and at rest there is nothing to do until the next scroll, but the look still has to fade out
+		if (!isStill && !(isCovered && isResting && cyber.value === cyberTarget)) requestDraw()
 	}
 
 	// a slow screen gets fewer pixels
@@ -362,6 +346,19 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	function toggleCyber() {
 		cyber.isPressed = !cyber.isPressed
 		myWorld.ariaPressed = cyber.isPressed
+		requestDraw()
+	}
+
+	// where the page is, the shape follows a bit later
+	function getScrolled() {
+		return findProgress(scrollY + innerHeight / 2, centers)
+	}
+
+	function handleProjectChange() {
+		// a button can be pressed while Work is still on its way into the screen
+		if (projects.getOpen() !== null && Math.abs(getScrolled() - work) > REST) {
+			stopElements[work].scrollIntoView({ block: "center", behavior: "instant" })
+		}
 		requestDraw()
 	}
 
@@ -384,7 +381,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		renderer.setLand(map)
 		requestDraw()
 	})
-	showShape(root, startPlace)
+	let projects
+	showShape(root, startPlace, () => projects = createProjects({ signal, onChange: handleProjectChange }))
 	measureStops()
 	placeButton()
 	myWorld.ariaPressed = cyber.isPressed
@@ -412,6 +410,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		if (lastPointerType === "mouse" || !(event.target instanceof Element) || event.target.closest("a, button")) return
 		if (circle && isInsideCircle({ x: event.clientX, y: event.clientY }, circle)) toggleCyber()
 	}, { signal })
+	// the branch of a button follows the focus
+	document.addEventListener("focusin", requestDraw, { signal })
+	document.addEventListener("focusout", requestDraw, { signal })
 	document.addEventListener("themechange", requestDraw, { signal })
 	darkScheme.addEventListener("change", requestDraw, { signal })
 	reducedMotion.addEventListener("change", requestDraw, { signal })
@@ -429,8 +430,10 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		delete canvas.dataset.longitude
 		delete canvas.dataset.cyber
 		myWorld.hidden = true
-		delete root.dataset.work
-		return keepPlace(() => delete root.dataset.shape)
+		return keepPlace(() => {
+			delete root.dataset.shape
+			projects.reset()
+		})
 	}
 
 	return { stop, getProgress: () => progress }
@@ -453,14 +456,18 @@ function tryToCreateRenderer(canvas, isNarrow) {
 	}
 }
 
-// Makes room for the shape between the sections
-function showShape(root, place) {
+// Makes room for the shape between the sections.
+// onShow: the rest of the change of the layout, before the page is put back in its place
+function showShape(root, place, onShow) {
 	const target = isFirstStart && document.getElementById(location.hash.slice(1))
 	// after a reload the browser goes back to where the visitor was, not to the target
 	const isReload = performance.getEntriesByType("navigation")[0]?.type !== "navigate"
 	const goesToTarget = target && !isReload && !hasLeft(target)
 	isFirstStart = false
-	keepPlace(() => root.dataset.shape = "running", place)
+	keepPlace(() => {
+		root.dataset.shape = "running"
+		onShow()
+	}, place)
 	if (goesToTarget) target.scrollIntoView({ behavior: "instant" })
 }
 

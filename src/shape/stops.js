@@ -1,17 +1,19 @@
 import { mix } from "./numbers.js"
 
 // What the shape looks like at every stop of the page.
-// Intro, music, clothing, cars and contact come from the prototype. About, the panel and stack are new.
+// Intro, music, clothing, cars and contact come from the prototype. About, work and stack are new.
 // at: middle of the shape, from -1 to 1 of the screen. fit: the part of the screen width it may fill.
 // globe: from 0 to 1, how much of the globe is drawn on the sphere. Only intro and about have it.
-// A tracked stop takes its place and size from its element in the page, so it has no at, size and fit.
+// A tracked stop takes its place and size from an element in the page, so it has no at, size and fit. It is the element
+// of the stop, or the one in `element`.
 // movesFirst: on its way to the next stop the shape first moves up or down and then changes its form, so only a thin
 // line passes the text there. Without it both happen at the same time.
 // passing: on its way to the next stop the shape stays in view next to this text, until the text has gone by.
 // The numbers are the parts of the way in which something happens:
-// change: the form. widthOut and topOut: from this stop to the place in the middle of the screen, next to the text.
-// topIn and widthIn: from there to the next stop. The top goes first on the way in, so the shape is below the text
-// before it gets wide. aside: only then it moves next to the text, until then it is as wide as the project.
+// change: the form. aside: the place from left to right and the width, to the free space next to the text.
+// middle: the height, to the middle of the screen. down: the height, to the next stop. home: from the free space to the
+// place and width of the next stop, when the shape is past the text. arrive: until then the shape stays in view while the
+// next stop is still below the screen, after that it is at its real height.
 
 const toRgb = hex => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255)
 const mixAll = (a, b, amount) => a.map((value, index) => mix(value, b[index], amount))
@@ -24,21 +26,18 @@ const music = {
 	name: "music", form: "wave", at: [0, .18], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
 	color: { light: "#3a645c", dark: "#4f8278" }, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
 }
-const panel = {
-	form: "panel", isTracked: true, turn: [0, 0], follow: 0, color: intro.color,
-	material: [0, 0, 1, 0], shadow: 0, floor: -1.2, globe: 0
-}
 
 export const stops = [
 	intro,
 	{ ...intro, name: "about", at: [-.44, 0], size: .8, fit: .4, passing: {
-		text: ".work-intro", change: [0, .5], widthOut: [0, .5], topOut: [0, .5], topIn: [.36, .85], widthIn: [.82, 1]
+		text: ".work-intro", change: [.6, 1], aside: [.06, .5], middle: [0, .4], down: [.5, .9], arrive: [.78, 1], home: [.85, 1]
 	} },
-	{ ...panel, name: "work-first" },
-	{ ...panel, name: "work-last", passing: {
-		text: ".project:last-child .project-text > *, #stack h2", change: [.3, .7],
-		widthOut: [0, .16], topOut: [.1, .32], topIn: [.55, .9], widthIn: [.8, 1]
-	} },
+	{
+		name: "work", form: "branches", isTracked: true, element: ".blob", turn: [0, 0], follow: 0, color: intro.color,
+		material: intro.material, shadow: 0, floor: intro.floor, globe: 0, passing: {
+			text: ".work-more, #stack h2", change: [.35, .8], aside: [0, .2], middle: [0, .2], down: [.5, .8], arrive: [.65, .85], home: [.85, 1]
+		}
+	},
 	{
 		name: "stack", form: "wave", isTracked: true, movesFirst: true, turn: [.5, 0], follow: 0, color: music.color,
 		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0], globe: 0
@@ -63,8 +62,12 @@ const narrow = {
 	intro: { at: [.1, .22], size: 1, fit: .78 },
 	about: {
 		at: [.68, .4], size: .4, fit: .29, passing: {
-			text: ".work-intro", change: [.03, .4], widthOut: [.1, .42], topOut: [0, .35], aside: [.36, .78],
-			topIn: [.67, 1], widthIn: [.89, 1]
+			text: ".work-intro", change: [.6, 1], aside: [0, .4], middle: [0, .4], down: [.45, .85], arrive: [.7, .9], home: [.82, 1]
+		}
+	},
+	work: {
+		passing: {
+			text: ".branch, .work-more, #stack h2", change: [.35, .8], aside: [0, .05], middle: [.02, .14], down: [.5, .8], arrive: [.65, .85], home: [.85, 1]
 		}
 	},
 	music: { at: [0, .3], size: 1, fit: 1.9 },

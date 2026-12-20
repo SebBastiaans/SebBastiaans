@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { findProgress, findPart, findSegment, isLanded, approach, splitMix } from "../../src/shape/scroll.js"
+import { findProgress, findPart, findSegment, approach, splitMix } from "../../src/shape/scroll.js"
 
 const centers = [500, 1500, 3500]
 
@@ -23,10 +23,6 @@ test("the shape rests around a stop and changes in between", () => {
 	assert.equal(findSegment(1.5, 3).mix, .5)
 	assert.equal(findSegment(1.8, 3).mix, 1)
 	assert.deepEqual(findSegment(2, 3), { from: 1, to: 2, mix: 1 })
-})
-
-test("landed from just before the first to just after the last project", () => {
-	assert.deepEqual([1.7, 1.8, 2.5, 3.2, 3.3].map(value => isLanded(value, 2, 3)), [false, true, true, true, false])
 })
 
 test("approach moves toward the target and never past it", () => {

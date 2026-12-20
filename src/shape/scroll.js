@@ -2,7 +2,6 @@ import { clamp } from "./numbers.js"
 
 // How long the shape rests around a stop, as a part of the way to the next one
 export const REST = .2
-const TOLERANCE = 1e-6
 
 const smooth = part => part * part * (3 - 2 * part)
 
@@ -30,10 +29,6 @@ export function findPart(mix, [start, end]) {
 // one change in two steps after each other: the second part starts when the first one is done
 export function splitMix(mix) {
 	return [findPart(mix, [0, .5]), findPart(mix, [.5, 1])]
-}
-
-export function isLanded(progress, first, last) {
-	return progress >= first - REST - TOLERANCE && progress <= last + REST + TOLERANCE
 }
 
 export function approach(value, target, delta, speed) {

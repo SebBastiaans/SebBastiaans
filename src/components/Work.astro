@@ -1,78 +1,23 @@
 ---
 import Project from "./Project.astro"
 import { projects } from "../data/projects.js"
-
-const hasVideos = projects.some(({ video }) => video)
+import { branches } from "../shape/branches.js"
 ---
 
 <section id="work">
 	<div class="work-intro">
 		<h2>Work</h2>
-		<p>School and personal projects.</p>
-		<!-- WCAG 2.2.2: moving video that plays longer than 5 seconds must be pausable -->
-		<!-- hidden until the script runs: the button does nothing without JavaScript -->
-		<!-- the text says what the button does, so no aria-pressed -->
-		{hasVideos && <button type="button" class="video-toggle" hidden>Pause videos</button>}
+		<p>A few projects I'm proud of.</p>
 	</div>
-	<ol class="projects">
-		{
-			projects.map((project, index) => (
-				<Project
-					project={project}
-					eager={index === 0}
-					stop={index === 0 ? "work-first" : index === projects.length - 1 ? "work-last" : undefined}
-				/>
-			))
-		}
-	</ol>
+	<!-- with the shape, the blob and the opened project take turns in this place -->
+	<div class="work-stage" data-stop="work">
+		<div class="blob"></div>
+		<ol class="projects">
+			{projects.map((project, index) => <Project project={project} branch={branches[index]} index={index} />)}
+		</ol>
+	</div>
+	<a class="work-more" href="https://github.com/SebBastiaans" target="_blank" rel="noopener">More on GitHub</a>
 </section>
-
-<script>
-	const button = document.querySelector(".video-toggle")
-	const videos = document.querySelectorAll(".project-media video")
-
-	if (button) {
-		// with reduced motion the videos wait for the visitor
-		const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
-		let paused = reducedMotion.matches
-
-		// a video only plays while a quarter of it is on screen: videos outside it don't use battery and data
-		const observer = new IntersectionObserver(
-			entries => {
-				for (const { target, isIntersecting } of entries) {
-					if (isIntersecting && !paused) {
-						// play() fails when the browser blocks autoplay, then the image underneath just stays visible
-						target.play().catch(() => {})
-					} else {
-						target.pause()
-					}
-				}
-			},
-			{ threshold: 0.25 },
-		)
-
-		const update = () => {
-			button.textContent = paused ? "Play videos" : "Pause videos"
-			// observing again reports every video once more, so the visible ones start or stop
-			observer.disconnect()
-			videos.forEach(video => observer.observe(video))
-		}
-
-		button.addEventListener("click", () => {
-			paused = !paused
-			update()
-		})
-
-		// the visitor turns reduced motion on while the page is open
-		reducedMotion.addEventListener("change", () => {
-			paused = reducedMotion.matches
-			update()
-		})
-
-		button.hidden = false
-		update()
-	}
-</script>
 
 <style>
 	.work-intro {
@@ -80,26 +25,26 @@ const hasVideos = projects.some(({ video }) => video)
 		flex-direction: column;
 		align-items: flex-start;
 		gap: 1rem;
-		margin-bottom: 3rem;
+		margin-bottom: 2rem;
 	}
 
-	.video-toggle {
-		min-height: 3rem;
-		padding: 0 1.5rem;
-		border: 1px solid currentColor;
-		border-radius: 1.5rem;
-		background: none;
-		color: inherit;
-		font: inherit;
-		cursor: pointer;
+	/* also without the shape: the section doesn't stretch it, so its width would change when an image loads */
+	.work-stage {
+		width: 100%;
 	}
 
 	.projects {
 		display: grid;
 		gap: 12vh;
 		width: 100%;
-		margin: 0;
 		padding: 0;
 		list-style: none;
+	}
+
+	.work-more {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		margin-top: 1rem;
 	}
 </style>

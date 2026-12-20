@@ -1,43 +1,61 @@
 ---
 import { Picture } from "astro:assets"
 
-const { project, stop, eager } = Astro.props
-const { title, description, live, github, image, video, category } = project
+// branch: the direction of the branch of the blob that belongs to this project. index: its place in the list
+const { project, branch, index } = Astro.props
+const { title, shortTitle, slug, description, live, github, image, video, category } = project
 
 // the images and videos are found by the file name in the data
 const images = import.meta.glob("../assets/pics/*", { eager: true, import: "default" })
 const videos = import.meta.glob("../assets/videos/*", { eager: true, query: "?url", import: "default" })
+
+const picture = images[`../assets/pics/${image}`]
+const detailsId = `project-${slug}`
 ---
 
-<li class="project">
-	<!-- stop: the shape lands on this element at the first and the last project -->
-	<div class="project-media" data-stop={stop}>
-		<Picture
-			src={images[`../assets/pics/${image}`]}
-			alt={`Screenshot of ${title}`}
-			formats={["avif", "webp"]}
-			widths={[640, 1080, 1600, 2400]}
-			sizes="(min-width: 75rem) 70rem, 100vw"
-			loading={eager ? "eager" : "lazy"}
-		/>
-		{
-			// lies on top of the image, which stays visible without JavaScript and while the video loads
-			// decorative like the image: no controls, the title is the link
-			video && <video src={videos[`../assets/videos/${video}`]} muted loop playsinline preload="none" aria-hidden="true" tabindex="-1" />
-		}
-	</div>
-	<div class="project-text">
-		<h3><a href={live ?? github} target="_blank" rel="noopener">{title}</a></h3>
-		<p>{description}</p>
-		<p class="project-links">
-			<span class="project-category">{category === "school" ? "School" : "Personal"}</span>
-			<a href={github} target="_blank" rel="noopener" aria-label={`GitHub repository of ${title}`}>GitHub</a>
-		</p>
+<li class="project" data-slug={slug}>
+	<!-- both buttons are hidden until the shape runs: without it every project is already open -->
+	<button
+		class="branch"
+		type="button"
+		aria-expanded="false"
+		aria-controls={detailsId}
+		data-side={branch.x < 0 ? "left" : "right"}
+		style={`--branch-x: ${branch.x}; --branch-y: ${branch.y}; --index: ${index}`}
+		hidden
+	>{shortTitle}</button>
+	<div class="project-details" id={detailsId}>
+		<div class="project-media" style={`--ratio: ${picture.width / picture.height}`}>
+			<Picture
+				src={picture}
+				alt={`Screenshot of ${title}`}
+				formats={["avif", "webp"]}
+				widths={[640, 1080, 1600, 2400]}
+				sizes="(min-width: 75rem) 70rem, 100vw"
+				loading="lazy"
+			/>
+			{
+				// lies on top of the image, which stays visible without JavaScript and while the video loads
+				// decorative like the image: no controls, and it only plays in a project the visitor opened
+				video && <video src={videos[`../assets/videos/${video}`]} muted loop playsinline preload="none" aria-hidden="true" tabindex="-1" />
+			}
+		</div>
+		<div class="project-text">
+			<!-- tabindex: the focus goes here when the project opens -->
+			<h3 tabindex="-1">{title}</h3>
+			<p>{category === "school" ? "School" : "Personal"}</p>
+			<p>{description}</p>
+			<p class="project-links">
+				{live && <a href={live} target="_blank" rel="noopener" aria-label={`Visit site of ${title}`}>Visit site</a>}
+				<a href={github} target="_blank" rel="noopener" aria-label={`GitHub repository of ${title}`}>GitHub</a>
+			</p>
+		</div>
+		<button class="project-close" type="button" hidden>Close</button>
 	</div>
 </li>
 
 <style>
-	.project {
+	.project-details {
 		display: grid;
 		gap: 1.25rem;
 	}
@@ -65,6 +83,13 @@ const videos = import.meta.glob("../assets/videos/*", { eager: true, query: "?ur
 		height: auto;
 	}
 
+	/* the image and not a frame of the video, also when the setting changes halfway */
+	@media (prefers-reduced-motion: reduce) {
+		.project-media video {
+			display: none;
+		}
+	}
+
 	.project-text {
 		display: grid;
 		gap: 0.5rem;
@@ -86,5 +111,24 @@ const videos = import.meta.glob("../assets/videos/*", { eager: true, query: "?ur
 		display: inline-flex;
 		align-items: center;
 		min-height: 2.75rem;
+	}
+
+	button {
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		text-align: left;
+		text-decoration: underline 1px;
+		text-underline-offset: 0.25em;
+		cursor: pointer;
+	}
+
+	button:hover {
+		text-decoration-thickness: 2px;
+		text-underline-offset: 0.35em;
 	}
 </style>

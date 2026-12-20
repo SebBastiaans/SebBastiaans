@@ -98,45 +98,149 @@ html[data-shape="running"] section + section {
 		visibility: hidden;
 	}
 
-	/* the images of the page are in charge. Not display: none, the canvas has to keep its size */
-	html[data-work="landed"] .shape {
+	/* the opened project is in the place of the blob. Not display: none, the canvas has to keep its size */
+	html[data-project] .shape {
+		visibility: hidden;
+	}
+
+	/* Work with the shape: the blob and the four projects share one place, so opening one never changes the height */
+	html[data-shape="running"] .work-stage {
+		--stage-width: calc(100vw - 2 * var(--page-padding));
+		position: relative;
+		display: grid;
+	}
+
+	html[data-shape="running"] :is(.blob, .projects, .project, .project-details) {
+		grid-area: 1 / 1;
+	}
+
+	/* the shape takes its place and width from this box: the ends of the branches are on a circle of this width */
+	html[data-shape="running"] .blob {
+		justify-self: center;
+		width: var(--blob-width);
+		height: calc(var(--blob-width) * 0.75);
+	}
+
+	html[data-shape="running"] .project {
+		display: grid;
+	}
+
+	html[data-shape="running"] .project-details {
+		align-content: start;
+		visibility: hidden;
+	}
+
+	/* relative: above the hidden projects that share its place */
+	html[data-shape="running"] .branch[aria-expanded="true"] + .project-details {
+		position: relative;
+		visibility: visible;
+	}
+
+	html[data-shape="running"] .branch {
+		position: absolute;
+	}
+
+	/* its text on the line of the title */
+	html[data-shape="running"] .project-close {
+		align-self: start;
+		margin-top: -0.5rem;
+	}
+
+	html[data-project] .branch {
 		visibility: hidden;
 	}
 }
 
-/* The shape is the image of the first project until it lands there, and the one of the last project after it left.
-   data-work is only there once something is drawn. With reduced motion the shape is never on its way with an image,
-   so then the images of the page always stay visible */
-@media screen and (prefers-reduced-motion: no-preference) {
-	html[data-shape="running"][data-work="before"] [data-stop="work-first"],
-	html[data-shape="running"][data-work="after"] [data-stop="work-last"] {
-		opacity: 0;
-	}
-}
-
-@media print {
-	.shape {
-		visibility: hidden;
-	}
-}
-
-/* free space between the Work text and the first image, where the shape passes */
-html[data-shape="running"] .work-intro {
-	margin-bottom: 12vh;
-}
-
+/* less than between the other sections: the blob has to be in view when the shape arrives */
 html[data-shape="running"] section + #work {
 	margin-top: 52vh;
 }
 
+@media print {
+	.shape,
+	.branch,
+	.project-close {
+		visibility: hidden;
+	}
+}
+
 /* a free column for the shape next to the text */
 @media (width < 800px) {
-	html[data-shape="running"] :is(#about ul, .project:last-child .project-text) {
+	html[data-shape="running"] #about ul {
 		max-width: min(34ch, 62%);
 	}
 
 	html[data-shape="running"] .work-intro {
 		max-width: 10rem;
+	}
+}
+
+/* the blob at the top of the stage and the buttons in a list below it, or the image with the text below it */
+@media screen and (width < 800px) {
+	html[data-shape="running"] .work-stage {
+		--blob-width: min(var(--stage-width), 24rem, 45svh);
+		--button-height: 3rem;
+	}
+
+	html[data-shape="running"] .projects {
+		min-height: calc(var(--blob-width) * 0.75 + 1rem + 4 * var(--button-height));
+	}
+
+	html[data-shape="running"] .branch {
+		top: calc(var(--blob-width) * 0.75 + 1rem + var(--index) * var(--button-height));
+		left: 0;
+		min-height: var(--button-height);
+	}
+
+	html[data-shape="running"] .project-details {
+		grid-template-columns: 1fr auto;
+	}
+
+	html[data-shape="running"] .project-media {
+		grid-column: 1 / -1;
+	}
+}
+
+/* the buttons at the ends of the branches, or the image with the text next to it */
+@media screen and (width >= 800px) {
+	html[data-shape="running"] .work-stage {
+		--blob-width: min(44rem, var(--stage-width) - 20rem, 75svh);
+	}
+
+	html[data-shape="running"] .blob {
+		align-self: center;
+	}
+
+	/* the margin and padding keep the name free of its branch, also when that gets longer */
+	html[data-shape="running"] .branch {
+		top: calc(50% - var(--branch-y) * var(--blob-width) / 2);
+		margin: 0 1.25rem;
+		padding: 0 0.75rem;
+		translate: 0 -50%;
+	}
+
+	html[data-shape="running"] .branch[data-side="left"] {
+		right: calc(50% - var(--branch-x) * var(--blob-width) / 2);
+		text-align: right;
+	}
+
+	html[data-shape="running"] .branch[data-side="right"] {
+		left: calc(50% + var(--branch-x) * var(--blob-width) / 2);
+	}
+
+	html[data-shape="running"] .project-details {
+		grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) auto;
+		align-content: center;
+		gap: 2rem;
+	}
+
+	/* the whole image stays in the screen */
+	html[data-shape="running"] .project-media {
+		width: min(100%, 70svh * var(--ratio));
+	}
+
+	html[data-shape="running"] .project-text {
+		align-content: start;
 	}
 }
 

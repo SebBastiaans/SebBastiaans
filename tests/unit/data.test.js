@@ -5,15 +5,22 @@ import { projects } from "../../src/data/projects.js"
 import { techniques, levelLabels } from "../../src/data/techniques.js"
 import { getSong } from "../../src/data/song.js"
 
-test("every project is complete", () => {
-	assert.equal(projects.length, 8)
+test("the four projects are complete and in order", () => {
+	assert.deepEqual(projects.map(({ title }) => title),
+		["Q42 and Teylers Museum", "Squad page", "For the plot", "Automated AI trade tool"])
+	assert.deepEqual(projects.map(({ slug }) => slug),
+		["q42-and-teylers-museum", "squad-page", "for-the-plot", "automated-ai-trade-tool"])
 	for (const project of projects) {
-		assert.ok(project.title && project.description)
+		assert.ok(project.title && project.shortTitle && project.description)
 		assert.match(project.github, /^https:\/\/github\.com\//)
 		assert.ok(["school", "personal"].includes(project.category))
 		assert.ok(existsSync(`src/assets/pics/${project.image}`))
 		if (project.video) assert.ok(existsSync(`src/assets/videos/${project.video}`))
 	}
+})
+
+test("the squad page is the first one, in NodeJS", () => {
+	assert.equal(projects[1].image, "team-squad-page.png")
 })
 
 test("every technique has a level", () => {

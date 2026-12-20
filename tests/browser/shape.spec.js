@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test"
 import sharp from "sharp"
-import { collectErrors, goTo, goToProgress, names } from "./go-to.js"
+import { collectErrors, expectPlainList, goTo, goToProgress, names } from "./go-to.js"
 
 // keeps the first progress the shape is drawn with, before anything else happens
 const recordFirstProgress = page => page.addInitScript(() => {
@@ -15,8 +15,7 @@ const recordFirstProgress = page => page.addInitScript(() => {
 const expectPageWithoutShape = async page => {
 	await expect(page.locator(".shape")).toBeHidden()
 	await expect(page.locator("html")).not.toHaveAttribute("data-shape")
-	await expect(page.locator(".project-media img")).toHaveCount(8)
-	for (const image of await page.locator(".project-media img").all()) await expect(image).toBeVisible()
+	await expectPlainList(page)
 }
 
 test("visits every stop", async ({ page }) => {
@@ -32,7 +31,7 @@ test("starts at the right form when opened halfway", async ({ page }) => {
 	await recordFirstProgress(page)
 	await page.goto("/#music")
 	await page.waitForFunction(() => window.firstProgress !== undefined)
-	expect(await page.evaluate(() => window.firstProgress)).toBeGreaterThanOrEqual(4.5)
+	expect(await page.evaluate(() => window.firstProgress)).toBeGreaterThanOrEqual(3.5)
 	expect(await page.locator("#music").evaluate(item => Math.abs(item.getBoundingClientRect().top))).toBeLessThan(2)
 })
 
@@ -45,7 +44,7 @@ for (const url of ["/", "/#music"]) {
 		const before = await page.evaluate(() => scrollY)
 		await page.reload()
 		await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
-		expect(await page.evaluate(() => window.firstProgress)).toBeGreaterThan(6.5)
+		expect(await page.evaluate(() => window.firstProgress)).toBeGreaterThan(5.5)
 		expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(2)
 	})
 }
@@ -199,17 +198,16 @@ const loseContext = async page => {
 		window.contextLoser.loseContext()
 	}))
 	await expectPageWithoutShape(page)
-	await expect(page.locator("html")).not.toHaveAttribute("data-work")
+	await expect(page.locator("html")).not.toHaveAttribute("data-project")
 }
 
 const restoreContext = async page => {
 	await page.evaluate(() => window.contextLoser.restoreContext())
 	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
-	// not visible when it has landed on a project, then the image of the page is
-	await expect(page.locator(".shape")).toHaveJSProperty("hidden", false)
+	await expect(page.locator(".shape")).toBeVisible()
 }
 
-for (const [url, name] of [["/", "cars"], ["/#music", "work-first"], ["/", "work-last"]]) {
+for (const [url, name] of [["/", "cars"], ["/#music", "work"], ["/", "stack"]]) {
 	test(`recovers from a lost context at ${name} on ${url}`, async ({ page }) => {
 		const errors = collectErrors(page)
 		await countDraws(page)
@@ -239,7 +237,7 @@ test("has one loop and one set of listeners after losing and restoring the conte
 	await countDraws(page)
 	await page.goto("/")
 	await page.locator("html[data-shape]").waitFor()
-	// the shape isn't landed at the intro, so it draws every frame: a shadow and a shape
+	// the globe turns at the intro, so it draws every frame: a shadow and a shape
 	const single = await drawsInFrames(page, 30)
 	expect(single).toBeLessThanOrEqual(2 * 31)
 	for (let round = 0; round < 4; round++) {
@@ -470,5 +468,5 @@ test("starts at the place the page is at when the visitor scrolled while the sha
 	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
 	// no form between the intro and Contact is played
 	const progresses = await page.evaluate(() => window.progresses)
-	expect(Math.min(...progresses)).toBeGreaterThan(7.5)
+	expect(Math.min(...progresses)).toBeGreaterThan(6.5)
 })
