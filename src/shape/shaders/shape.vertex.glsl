@@ -18,6 +18,8 @@ uniform float uPanelHeight;
 uniform vec4 uBranches; // how much every branch of the blob is pointed at, from 0 to 1
 uniform float uGlobe; // how much of the globe is drawn
 uniform float uGlitch; // from 1 to 0 in the quarter of a second after the cyberpunk look starts
+uniform vec3 uFall; // the water: stretch, spread and thin, see fall.js
+uniform vec2 uSplash; // the water: rim and rings
 out vec3 vPosition;
 out vec3 vNormal;
 out vec2 vUv;

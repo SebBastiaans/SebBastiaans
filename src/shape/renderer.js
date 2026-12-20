@@ -147,6 +147,8 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniform2fv(uniforms.uWave, look.wave)
 		gl.uniform4fv(uniforms.uBranches, state.branches)
 		gl.uniform1f(uniforms.uPanelHeight, state.panelHeight)
+		gl.uniform3fv(uniforms.uFall, state.fall)
+		gl.uniform2fv(uniforms.uSplash, state.splash)
 		gl.uniform3fv(uniforms.uColor, look.color)
 		gl.uniform4fv(uniforms.uMaterial, look.material)
 		gl.uniform1f(uniforms.uSweep, state.sweep)

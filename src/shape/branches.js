@@ -22,3 +22,19 @@ export const branchesSource = `
 const float BRANCH_CORE = ${toNumber(CORE)};
 const float BRANCH_LENGTH = ${toNumber(LENGTH)};
 const vec2 BRANCHES[4] = vec2[4](${branches.map(({ x, y }) => `vec2(${toNumber(x)}, ${toNumber(y)})`).join(", ")});`
+
+// The outline of the blob in the plane of its branches, with the branches at this part of their length, as the shader
+// draws it without its breathing: its width, and how far its lowest point is below its middle. In the units of the forms.
+export function measureBlob(arms) {
+	let right = 0
+	let lowest = 0
+	for (let step = 0; step < 3600; step++) {
+		const angle = step / 3600 * 2 * Math.PI
+		const [x, y] = [Math.cos(angle), Math.sin(angle)]
+		const shares = branches.reduce((sum, branch) => sum + Math.exp(-14 * (1 - x * branch.x - y * branch.y)), 0)
+		const radius = CORE + arms * LENGTH * shares
+		right = Math.max(right, radius * x)
+		lowest = Math.min(lowest, radius * y)
+	}
+	return { width: 2 * right, below: -lowest }
+}

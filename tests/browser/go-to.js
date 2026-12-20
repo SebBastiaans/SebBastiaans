@@ -95,3 +95,21 @@ export const expectPlainList = async page => {
 	// a video that has played would cover the image with its last frame
 	await expect(page.locator("#work video:visible")).toHaveCount(0)
 }
+
+// The boxes of the lines of all text that the visitor can see. Not of the elements: those are often wider.
+export const getTextBoxes = page => page.evaluate(() => {
+	const boxes = []
+	const walker = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT)
+	while (walker.nextNode()) {
+		const { currentNode: text } = walker
+		if (!text.data.trim() || !text.parentElement.checkVisibility({ visibilityProperty: true })) continue
+		const range = document.createRange()
+		range.selectNodeContents(text)
+		for (const { left, top, right, bottom } of range.getClientRects()) {
+			const [x, y] = [Math.max(left, 0), Math.max(top, 0)]
+			const [width, height] = [Math.min(right, innerWidth) - x, Math.min(bottom, innerHeight) - y]
+			if (width >= 1 && height >= 1) boxes.push({ name: text.data.trim(), x, y, width, height })
+		}
+	}
+	return boxes
+})

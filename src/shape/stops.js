@@ -10,6 +10,8 @@ import { mix } from "./numbers.js"
 // line passes the text there. Without it both happen at the same time. Instead of true it can be the part of the way in
 // which the height changes, then it waits until the text below the line has gone by: the form still changes in the second half.
 // passing: on its way to the next stop the shape stays in view next to this text, until the text has gone by.
+// falling: on its way to the next stop the shape falls like water next to this text, onto the line of the next stop. See
+// fall.js. aside: the part of the way in which it goes to the free space next to the text, and becomes as wide as that.
 // The numbers are the parts of the way in which something happens:
 // change: the form. aside: the place from left to right and the width, to the free space next to the text.
 // middle: the height, to the middle of the screen. down: the height, to the next stop. home: from the free space to the
@@ -46,9 +48,7 @@ export const stops = [
 	} },
 	{
 		name: "work", form: "branches", isTracked: true, element: ".blob", turn: [0, 0], follow: 0, color: intro.color,
-		material: intro.material, shadow: 0, floor: intro.floor, globe: 0, passing: {
-			text: ".work-more, #stack h2", change: [.35, .8], aside: [0, .2], middle: [0, .2], down: [.5, .8], arrive: [.65, .85], home: [.85, 1]
-		}
+		material: intro.material, shadow: 0, floor: intro.floor, globe: 0, falling: { text: ".work-more, #stack h2", aside: [0, .3] }
 	},
 	{
 		name: "stack", form: "wave", isTracked: true, movesFirst: [.6, 1], turn: [.5, 0], follow: 0, color: music.color,
@@ -72,11 +72,8 @@ const narrow = {
 			text: ".work-intro", change: [.6, 1], aside: [0, .4], middle: [0, .4], down: [.45, .85], arrive: [.7, .9], home: [.82, 1]
 		}
 	},
-	work: {
-		passing: {
-			text: ".branch, .work-more, #stack h2", change: [.35, .8], aside: [0, .05], middle: [.02, .14], down: [.5, .8], arrive: [.65, .85], home: [.85, 1]
-		}
-	},
+	// the names of the projects are below the blob, it has to go aside before they reach it
+	work: { falling: { text: ".work-more, #stack h2", aside: [0, .05] } },
 	music: { at: [0, .3], size: 1, fit: 1.9 },
 	clothing: { at: [0, .24], size: .85, fit: .8 },
 	cars: { at: [0, .24], size: 1.2, fit: .88 }
@@ -92,14 +89,15 @@ export function getStop(index, isNarrow, isLow = false) {
 	return { ...stop, ...(isNarrow && narrow[stop.name]), ...(isLow && low[stop.name]) }
 }
 
-export function mixStops(a, b, amount, theme) {
+// turned: how far the turn is, when it isn't as far as the rest
+export function mixStops(a, b, amount, theme, turned = amount) {
 	const wave = a.wave && b.wave ? mixAll(a.wave, b.wave, amount) : a.wave ?? b.wave ?? [1, 1]
 	return {
 		color: mixAll(toRgb(a.color[theme]), toRgb(b.color[theme]), amount),
 		material: mixAll(a.material, b.material, amount),
 		shadow: mix(a.shadow, b.shadow, amount),
 		floor: mix(a.floor, b.floor, amount),
-		turn: mixAll(a.turn, b.turn, amount),
+		turn: mixAll(a.turn, b.turn, turned),
 		follow: mix(a.follow, b.follow, amount),
 		globe: mix(a.globe, b.globe, amount),
 		wave

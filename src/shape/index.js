@@ -1,13 +1,14 @@
 import { branches } from "./branches.js"
 import { getAmount, getCar } from "./burnout.js"
 import { DISTANCE, HALF_HEIGHT } from "./camera.js"
+import { findFallAmount, findHitPart, getFall, TO_WATER, TO_LINE } from "./fall.js"
 import { forms } from "./forms.js"
 import { isInsideCircle, START_LONGITUDE, turnGlobe } from "./globe.js"
 import landUrl from "../assets/land.png?url"
 import { clamp } from "./numbers.js"
 import { nextOpening, startOpening } from "./opening.js"
 import { createMarks } from "./marks.js"
-import { mixPassing, mixPoses } from "./path.js"
+import { mixFall, mixPassing, mixPoses } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { hasScrolledSince, keepPlace, showShape } from "./place.js"
 import { createProjects } from "./projects.js"
@@ -19,6 +20,8 @@ import { getStop, mixStops, panel, stops } from "./stops.js"
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const work = stops.findIndex(({ name }) => name === "work")
 const cars = stops.findIndex(({ name }) => name === "cars")
+// the stop that falls like water to the next one
+const falls = stops.findIndex(({ falling }) => falling)
 
 // the cyberpunk look comes and goes in this many seconds, and the glitch at its start takes this long
 const CYBER_SECONDS = .4
@@ -109,7 +112,10 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		return { stop: () => startPlace, getProgress: () => startProgress }
 	}
 
-	const passedTexts = stops.map(({ passing }) => passing && [...document.querySelectorAll(passing.text)])
+	const passedTexts = stops.map(({ passing, falling }) => {
+		const { text } = passing ?? falling ?? {}
+		return text && [...document.querySelectorAll(text)]
+	})
 	const showPicture = createPicture(renderer, media)
 
 	let centers
@@ -257,15 +263,50 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		const end = getPose(to)
 		const { movesFirst, passing, form } = getStop(from, narrowScreen.matches)
 		if (!passing) return mixPoses(movesFirst, start, end, whole)
-		const textRight = Math.max(...passedTexts[from].map(text => text.getBoundingClientRect().right))
 		const getWidth = name => forms[formIndexes[name]].width
 		return mixPassing(
-			passing, { ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }, whole, textRight,
-			{
-				width: canvas.clientWidth, height: canvas.clientHeight, visibleHeight: innerHeight,
-				halfWidth, halfHeight: HALF_HEIGHT, isNarrow: narrowScreen.matches
-			}
+			passing, { ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }, whole,
+			getTextRight(from), getScreen()
 		)
+	}
+
+	// the right side of the text that the shape passes on its way from this stop, in pixels
+	function getTextRight(from) {
+		return Math.max(...passedTexts[from].map(text => text.getBoundingClientRect().right))
+	}
+
+	function getScreen() {
+		return {
+			width: canvas.clientWidth, height: canvas.clientHeight, visibleHeight: innerHeight,
+			halfWidth, halfHeight: HALF_HEIGHT, isNarrow: narrowScreen.matches
+		}
+	}
+
+	// How far the water is on its way, from 0 to 1, see fall.js. It leaves after the rest at Work and is the line just in
+	// time for Tech stack, so the splash has the room of the lower part of the screen.
+	function getFallAmount() {
+		const part = clamp((progress - falls - REST) / (1 - REST), 0, 1)
+		return findFallAmount(part, findHitPart(centers[falls + 1] - centers[falls], innerHeight))
+	}
+
+	// the shape falls like water from one form into the next one: from the blob into the water, from the water into the line
+	function getWater(start, end) {
+		const amount = getFallAmount()
+		const fall = getFall(amount)
+		const isBecomingWater = amount < TO_WATER[1]
+		return {
+			...mixFall(
+				start.falling, amount, { ...getPose(falls), formWidth: forms[formIndexes[start.form]].width }, getPose(falls + 1),
+				forms[formIndexes.water], getTextRight(falls), getScreen()
+			),
+			// wet and in the color of the line when it hits, and turned like the line while it splashes, so the rim and the
+			// rings can be seen
+			amount: findPart(amount, [0, .5]),
+			turned: findPart(amount, [.5, .75]),
+			forms: isBecomingWater ? [start.form, "water", findPart(amount, TO_WATER)] : ["water", end.form, findPart(amount, TO_LINE)],
+			fall: [fall.stretch, fall.spread, fall.thin],
+			splash: [fall.rim, fall.rings]
+		}
 	}
 
 	function updateMotion(delta, isStill) {
@@ -348,10 +389,10 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 			}
 		}
 		const { from, to, mix: whole } = findSegment(progress, stops.length)
-		return {
-			start: getStop(from, narrowScreen.matches), end: getStop(to, narrowScreen.matches), first: [0, 0, 0], panelHeight: 0,
-			...getPath(from, to, whole)
-		}
+		const start = getStop(from, narrowScreen.matches)
+		const end = getStop(to, narrowScreen.matches)
+		const change = from === falls ? getWater(start, end) : getPath(from, to, whole)
+		return { start, end, first: [0, 0, 0], panelHeight: 0, ...change }
 	}
 
 	// How far the burnout is, from 0 to 1. When Cars can't stay in its place, the car does it while the section scrolls away.
@@ -367,16 +408,19 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	}
 
 	function createState(car, shift) {
-		const { start, end, first, panelHeight, amount, x, y, scale } = getChange()
+		const {
+			start, end, first, panelHeight, amount, turned, x, y, scale, forms: [from, to, mix] = [start.form, end.form, amount],
+			fall = [0, 0, 0], splash = [0, 0]
+		} = getChange()
 		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
-		const look = mixStops(start, end, amount, theme)
+		const look = mixStops(start, end, amount, theme, turned)
 		const { move, extraTurn } = car
 		const follow = look.follow * car.follow
 		return {
 			look,
-			from: formIndexes[start.form],
-			to: formIndexes[end.form],
-			mix: amount,
+			from: formIndexes[from],
+			to: formIndexes[to],
+			mix,
 			first,
 			...car,
 			shift,
@@ -395,6 +439,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 			sweep: Math.sin(time * .35 + .6) * .9 + mouse.smoothX * .3,
 			branches: pointed,
 			panelHeight,
+			fall,
+			splash,
 			isDark: theme === "dark"
 		}
 	}
@@ -448,6 +494,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		canvas.dataset.cyber = cyber.value
 		canvas.dataset.resting = isResting
 		canvas.dataset.burnout = burnout
+		canvas.dataset.fall = getFallAmount()
 		// landed or gone, and at rest, there is nothing to do until the next scroll, but the look still has to fade out
 		if (!isStill && !(!state && isResting && cyber.value === cyberTarget)) requestDraw()
 	}
@@ -558,6 +605,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		delete canvas.dataset.cyber
 		delete canvas.dataset.open
 		delete canvas.dataset.burnout
+		delete canvas.dataset.fall
 		delete stopElements[cars].dataset.tall
 		marks.clear()
 		delete root.dataset.landed

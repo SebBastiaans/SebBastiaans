@@ -16,7 +16,8 @@ const low = { x: 0, y: -2.5, scale: .5, formWidth: 3 }
 const high = { x: .3, y: .4, scale: .4, formWidth: 2 }
 
 for (const screen of [wide, narrow]) {
-	for (const index of [1, 2]) {
+	// About passes text, Work falls like water, see fall.test.js
+	for (const index of [1]) {
 		const { name, passing } = getStop(index, screen.isNarrow)
 		const situation = `${name} on a ${screen.isNarrow ? "narrow" : "wide"} screen`
 
@@ -59,7 +60,7 @@ test("the shape keeps a size when the text leaves no room, with very big text", 
 	for (const textRight of [342, 366, 390, 600]) {
 		assert.ok(getFreeSpace(textRight, 1, narrow).width > 0, `text up to ${textRight}`)
 		for (let whole = 0; whole <= 1; whole += .05)
-			assert.ok(mixPassing(getStop(2, true).passing, low, high, whole, textRight, narrow).scale > 0, `text up to ${textRight} at ${whole}`)
+			assert.ok(mixPassing(getStop(1, true).passing, low, high, whole, textRight, narrow).scale > 0, `text up to ${textRight} at ${whole}`)
 	}
 })
 

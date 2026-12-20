@@ -1,3 +1,4 @@
+import { getFall, TO_WATER } from "./fall.js"
 import { mix } from "./numbers.js"
 import { findPart, splitMix } from "./scroll.js"
 
@@ -59,5 +60,28 @@ export function mixPoses(movesFirst, start, end, whole) {
 		x: mix(start.x, end.x, amount),
 		y: mix(start.y, end.y, heightAmount),
 		scale: mix(start.scale, end.scale, amount)
+	}
+}
+
+// From the blob at Work to the line of Tech stack: it falls like water, see fall.js. The place of the water is the bottom
+// of the falling blob and the middle of the puddle, where it touches the ground. Its ground is the line of the next stop.
+// parts: `falling` of the stop, see stops.js. start: the pose of the blob, with the width of its form in formWidth.
+// water: the water form, with its width and the distance from its middle to its bottom in below. textRight: see mixPassing().
+export function mixFall(parts, amount, start, end, water, textRight, screen) {
+	const { width: waterWidth, below } = water
+	const fall = getFall(amount)
+	const toWater = findPart(amount, TO_WATER)
+	const toFree = findPart(amount, parts.aside)
+	const free = getFreeSpace(textRight, start.scale * waterWidth, screen)
+	const waterScale = free.width / waterWidth
+	// as wide as the free space, also while the form is still the whole blob
+	const width = mix(start.scale * start.formWidth, free.width, toFree)
+	// the blob waits in the middle of what the visitor sees, next to the text
+	const middle = (1 - screen.visibleHeight / screen.height) * screen.halfHeight
+	const waits = middle - below * waterScale
+	return {
+		x: mix(mix(start.x, free.x, toFree), end.x, fall.spread),
+		y: mix(mix(start.y, waits, toWater), end.y, 1 - fall.height),
+		scale: mix(width / mix(start.formWidth, waterWidth, toWater), end.scale, fall.spread)
 	}
 }

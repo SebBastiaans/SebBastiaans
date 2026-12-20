@@ -3,7 +3,7 @@ import sharp from "sharp"
 import { projects } from "../../src/data/projects.js"
 import { branches, BRANCH_END } from "../../src/shape/branches.js"
 import { toScreen } from "../../src/shape/camera.js"
-import { collectErrors, expectPlainList, goTo, goToProgress, goToProgressWithoutMotion, names } from "./go-to.js"
+import { collectErrors, expectPlainList, getTextBoxes, goTo, goToProgress, goToProgressWithoutMotion, names } from "./go-to.js"
 
 const WORK = 2
 
@@ -96,24 +96,6 @@ const readColor = async (page, { x, y }) => {
 	const { channels } = await sharp(await page.screenshot({ clip: { x: Math.round(x) - 2, y: Math.round(y) - 2, width: 4, height: 4 } })).stats()
 	return channels.slice(0, 3).map(({ mean }) => mean)
 }
-
-// The boxes of the lines of all text that the visitor can see. Not of the elements: those are often wider.
-const getTextBoxes = page => page.evaluate(() => {
-	const boxes = []
-	const walker = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT)
-	while (walker.nextNode()) {
-		const { currentNode: text } = walker
-		if (!text.data.trim() || !text.parentElement.checkVisibility({ visibilityProperty: true })) continue
-		const range = document.createRange()
-		range.selectNodeContents(text)
-		for (const { left, top, right, bottom } of range.getClientRects()) {
-			const [x, y] = [Math.max(left, 0), Math.max(top, 0)]
-			const [width, height] = [Math.min(right, innerWidth) - x, Math.min(bottom, innerHeight) - y]
-			if (width >= 1 && height >= 1) boxes.push({ name: text.data.trim(), x, y, width, height })
-		}
-	}
-	return boxes
-})
 
 // Gives the canvas a camera that sees three times as much. The middle third is then the real screen,
 // so the parts of the shape outside the screen can be counted too.
