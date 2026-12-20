@@ -102,8 +102,7 @@ vec3 cyberGlobe(vec3 n, vec3 v, vec4 dots) {
 	// the land: cyan dots with a soft glow, the city lights in magenta
 	float visible = pow(facing, .35);
 	c += CYAN * (dots.x * 1.5 + dots.w * .16) * visible;
-	c = mix(c, vec3(1., .55, .95), dots.z * visible * .9);
-	c += MAGENTA * dots.z * 1.4 * visible;
+	c = mix(c, MAGENTA, dots.z * visible);
 
 	// the edge glows inside the outline, magenta below and cyan above
 	vec3 tone = mix(MAGENTA, CYAN, smoothstep(-.7, .7, n.x * .6 + n.y));
@@ -149,6 +148,6 @@ void main() {
 	c *= 1. - .45 * inside * uMaterial.x;
 	float cyber = uCyber * uGlobe;
 	if (cyber > 0.) c = mix(c, cyberGlobe(n, v, dots), cyber);
-	c = mix(c, mix(uAccent, vec3(1., .65, .95), cyber), dots.y * (1. - inside));
+	c = mix(c, mix(uAccent, MAGENTA, cyber), dots.y * (1. - inside));
 	color = vec4(c, 1.);
 }

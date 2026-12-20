@@ -405,8 +405,11 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	}, { signal })
 	// the button, and a tap on the globe itself. A link or button over the globe does only its own job.
 	myWorld.addEventListener("click", () => toggleCyber(), { signal })
+	// the click itself may not say what was used (Safari), so it is the pointerdown before it
+	let lastPointerType = ""
+	document.addEventListener("pointerdown", event => lastPointerType = event.pointerType, { signal, capture: true })
 	document.addEventListener("click", event => {
-		if (event.pointerType === "mouse" || event.target.closest("a, button")) return
+		if (lastPointerType === "mouse" || !(event.target instanceof Element) || event.target.closest("a, button")) return
 		if (circle && isInsideCircle({ x: event.clientX, y: event.clientY }, circle)) toggleCyber()
 	}, { signal })
 	document.addEventListener("themechange", requestDraw, { signal })

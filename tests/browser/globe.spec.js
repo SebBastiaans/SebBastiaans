@@ -12,13 +12,21 @@ const STDEV = 8
 
 const getLongitude = page => page.locator(".shape").evaluate(canvas => Number(canvas.dataset.longitude))
 
+// where the globe is at a stop: its middle and size in the units of the forms, and the size of the screen
+const getGlobePlace = (page, index = 0) => {
+	const { width, height } = page.viewportSize()
+	const stop = getStop(index, width < 800)
+	const halfWidth = HALF_HEIGHT * width / height
+	return {
+		stop, width, height, halfWidth,
+		scale: Math.min(stop.size, stop.fit * halfWidth),
+		center: [stop.at[0] * halfWidth, stop.at[1] * HALF_HEIGHT]
+	}
+}
+
 // where Utrecht is on the screen at the intro, in pixels, with the globe standing still and the mouse away
 const getUtrechtOnScreen = async page => {
-	const { width, height } = page.viewportSize()
-	const stop = getStop(0, width < 800)
-	const halfWidth = HALF_HEIGHT * width / height
-	const scale = Math.min(stop.size, stop.fit * halfWidth)
-	const [centerX, centerY] = [stop.at[0] * halfWidth, stop.at[1] * HALF_HEIGHT]
+	const { stop, width, height, halfWidth, scale, center: [centerX, centerY] } = getGlobePlace(page)
 	const latitude = UTRECHT.latitude * DEGREES
 	const longitude = (UTRECHT.longitude - START_LONGITUDE) * DEGREES
 	const [x, upright, nearer] = [Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude), Math.cos(latitude) * Math.cos(longitude)]
@@ -34,10 +42,7 @@ const getUtrechtOnScreen = async page => {
 
 // the circle of the globe on the screen at a stop, in pixels, as the page sees it: a ball in perspective is a bit wider
 const getGlobeOnScreen = (page, index = 0) => {
-	const { width, height } = page.viewportSize()
-	const stop = getStop(index, width < 800)
-	const halfWidth = HALF_HEIGHT * width / height
-	const scale = Math.min(stop.size, stop.fit * halfWidth)
+	const { stop, width, height, scale } = getGlobePlace(page, index)
 	const radius = scale * 6 / Math.sqrt(36 - scale ** 2)
 	return {
 		x: (1 + stop.at[0]) / 2 * width,
@@ -261,15 +266,18 @@ test.describe("the cyberpunk globe", () => {
 		const [before, start] = await measure()
 		await page.waitForTimeout(1000)
 		const [after, end] = await measure()
-		// the place in front goes to the west: 15 degrees per second
-		expect(Math.abs((after - before) / ((end - start) / 1000) + 15)).toBeLessThan(3)
+		// the place in front goes to the west: 15 degrees per second. The longitude jumps from -180 to 180 now and then.
+		const turned = ((after - before + 540) % 360) - 180
+		expect(Math.abs(turned / ((end - start) / 1000) + 15)).toBeLessThan(3)
 	})
 
 	test("does nothing at Music", async ({ page }) => {
 		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
 		await openPage(page)
 		await goTo(page, "music")
-		await page.mouse.move(720, 450)
+		// where the globe is at the intro: there it would switch on
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
 		await page.waitForTimeout(700)
 		await waitForCyber(page, 0, 100)
 	})
@@ -307,6 +315,84 @@ test.describe("the cyberpunk globe", () => {
 		await expect(page.locator("main")).toBeVisible()
 		await page.waitForTimeout(300)
 		await expect(page.locator(".my-world")).toBeHidden()
+	})
+
+	// a mouse on the globe with reduced motion, without a glitch: only the look
+	test("hovering works with reduced motion, without a glitch", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+		await openPage(page)
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
+		await waitForCyber(page, 1, 300)
+		await page.mouse.move(5, 5)
+		await waitForCyber(page, 0, 300)
+		// a glitch would move slices of the globe outside its circle. The page is light here: above the middle there is
+		// nothing but the page outside the circle.
+		await page.mouse.move(x, y)
+		await waitForCyber(page, 1, 300)
+		await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+		const { radius } = getGlobeOnScreen(page)
+		const clip = { x: Math.round(x - radius * 1.2), y: Math.round(y - radius * 1.2), width: Math.round(radius * 2.4), height: Math.round(radius * 1.2) }
+		const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+		let outside = 0
+		for (let row = 0; row < info.height; row++) for (let column = 0; column < info.width; column++) {
+			if (Math.hypot(column - info.width / 2, row - radius * 1.2) < radius * 1.1) continue
+			if (data[(row * info.width + column) * info.channels] < 200) outside++
+		}
+		expect(outside).toBe(0)
+	})
+
+	for (const scheme of ["light", "dark"]) {
+		test(`has magenta city lights in ${scheme} mode`, async ({ page }) => {
+			await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
+			await openPage(page)
+			await page.getByRole("button", { name: "My world" }).click()
+			await waitForCyber(page, 1, 300)
+			await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+			const { x, y, radius } = getGlobeOnScreen(page)
+			// inside the globe, away from the glowing edge
+			const clip = { x: Math.round(x - radius * .7), y: Math.round(y - radius * .7), width: Math.round(radius * 1.4), height: Math.round(radius * 1.4) }
+			const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+			let [magenta, cyan] = [0, 0]
+			for (let index = 0; index < data.length; index += info.channels) {
+				const [red, green, blue] = [data[index], data[index + 1], data[index + 2]]
+				if (Math.abs(red - 0xff) < 25 && Math.abs(green - 0x2b) < 25 && Math.abs(blue - 0xd6) < 25) magenta++
+				if (Math.abs(red - 0x19) < 40 && Math.abs(green - 0xf0) < 40 && Math.abs(blue - 0xff) < 40) cyan++
+			}
+			expect(magenta).toBeGreaterThan(3)
+			expect(cyan).toBeGreaterThan(100)
+		})
+	}
+
+	// a click without a pointerType (Safari) is judged by the pointerdown before it
+	for (const [pointerType, isOn] of [["mouse", false], ["touch", true]]) {
+		test(`a click without pointerType after a ${pointerType} pointerdown ${isOn ? "switches" : "doesn't switch"} the globe`, async ({ page }) => {
+			await openPage(page)
+			const { x, y } = getGlobeOnScreen(page)
+			await page.evaluate(({ x, y, pointerType }) => {
+				const options = { bubbles: true, clientX: x, clientY: y }
+				document.body.dispatchEvent(new PointerEvent("pointerdown", { ...options, pointerType }))
+				document.body.dispatchEvent(new MouseEvent("click", options))
+			}, { x, y, pointerType })
+			await page.waitForTimeout(700)
+			await waitForCyber(page, isOn ? 1 : 0, 100)
+		})
+	}
+
+	test("the button stays right under the globe after a resize halfway down the page", async ({ page }, testInfo) => {
+		test.skip(testInfo.project.name !== "wide", "sets its own sizes")
+		await openPage(page)
+		await page.evaluate(() => scrollTo({ top: innerHeight * 1.5, behavior: "instant" }))
+		await page.setViewportSize({ width: 1100, height: 700 })
+		await page.waitForTimeout(300)
+		await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }))
+		await page.waitForFunction(() => Number(document.querySelector(".shape").dataset.progress) < .01)
+		const button = await page.locator(".my-world").boundingBox()
+		const { x, y, radius } = getGlobeOnScreen(page)
+		expect(Math.abs(button.x + button.width / 2 - x)).toBeLessThan(2)
+		expect(button.y - (y + radius)).toBeGreaterThan(4)
+		expect(button.y - (y + radius)).toBeLessThan(24)
 	})
 
 	for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
