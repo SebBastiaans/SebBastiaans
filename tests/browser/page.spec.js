@@ -31,6 +31,7 @@ test.describe("without JavaScript", () => {
 		await page.goto("/")
 		await expect(page.getByRole("heading", { level: 1, name: "Seb Bastiaans" })).toBeVisible()
 		await expect(page.getByRole("button")).toHaveCount(0)
+		await expect(page.locator("button:not([hidden])")).toHaveCount(0)
 		await expect(page.locator(".project-media img")).toHaveCount(8)
 		for (const image of await page.locator(".project-media img").all()) await expect(image).toBeVisible()
 		await expect(page.locator(".project").getByRole("link", { name: /GitHub/ })).toHaveCount(8)
@@ -80,11 +81,11 @@ test("videos start paused with reduced motion", async ({ page }) => {
 	await expect(page.getByRole("button", { name: /videos$/ })).toHaveText("Play videos")
 })
 
-test("the song controls exist only with a song, and the play button stays hidden", async ({ page }) => {
+test("the song has an audio element, a hidden play button and an Apple Music link", async ({ page }) => {
 	await page.goto("/")
-	const hasAudio = await page.locator("#music audio").count()
-	// the song is looked up at build time, without internet the page builds without it
-	expect(await page.locator("#music .play").count()).toBe(hasAudio)
-	expect(await page.locator("#music a[href*='music.apple.com']").count()).toBe(hasAudio)
-	if (hasAudio) await expect(page.locator("#music .play")).toBeHidden()
+	// the song is looked up at build time: without internet the page builds without it
+	test.skip(await page.locator("#music audio").count() === 0, "built without the song")
+	await expect(page.locator("#music audio")).toHaveCount(1)
+	await expect(page.locator("#music .play")).toBeHidden()
+	await expect(page.locator("#music a[href*='music.apple.com']")).toBeVisible()
 })

@@ -57,8 +57,10 @@ a {
 	text-underline-offset: 0.25em;
 }
 
+/* the text color stays: the accent is below 4.5:1 on the dark page */
 a:hover {
-	color: var(--color-accent);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 0.35em;
 }
 
 :focus-visible {
@@ -75,9 +77,7 @@ section {
 }
 
 #intro {
-	min-height: 100vh;
-	min-height: 100svh;
-	justify-content: flex-end;
+	padding-top: 10rem;
 }
 
 /* the empty scroll distance in which the shape changes, only when the shape runs */
@@ -96,7 +96,7 @@ html[data-shape="running"] section + section {
 		justify-content: center;
 	}
 
-	.right {
+	html[data-shape="running"] .right {
 		padding-left: 56%;
 	}
 }
