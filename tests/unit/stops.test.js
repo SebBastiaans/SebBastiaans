@@ -39,7 +39,7 @@ test("a narrow screen merges its values over the wide ones", () => {
 	assert.deepEqual(getStop(0, true).at, [.1, .22])
 	assert.equal(getStop(0, true).fit, .78)
 	assert.deepEqual(getStop(0, true).turn, [0, 0])
-	assert.deepEqual(getStop(1, true).at, [.5, .55])
+	assert.deepEqual(getStop(1, true).at, [.68, .4])
 	assert.equal(getStop(1, true).size, .4)
 })
 

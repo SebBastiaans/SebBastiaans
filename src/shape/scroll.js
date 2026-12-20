@@ -1,8 +1,9 @@
+import { clamp } from "./numbers.js"
+
 // How long the shape rests around a stop, as a part of the way to the next one
 const REST = .2
 const TOLERANCE = 1e-6
 
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
 const smooth = part => part * part * (3 - 2 * part)
 
 // 0 = first stop, 1 = second stop, 1.5 = halfway to the third

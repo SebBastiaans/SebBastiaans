@@ -1,17 +1,33 @@
 import { test, expect } from "@playwright/test"
+import sharp from "sharp"
 
 const names = ["intro", "about", "work-first", "work-last", "stack", "music", "clothing", "cars", "contact"]
+
+const waitForProgress = (page, progress) => page.waitForFunction(progress => {
+	const { resting, progress: current } = document.querySelector(".shape").dataset
+	return resting === "true" && Math.abs(current - progress) < .05
+}, progress)
 
 const goTo = async (page, name) => {
 	await page.locator(`[data-stop="${name}"]`).evaluate(item => {
 		const box = item.getBoundingClientRect()
 		scrollTo({ top: scrollY + box.top + box.height / 2 - innerHeight / 2, behavior: "instant" })
 	})
-	const index = names.indexOf(name)
-	await page.waitForFunction(index => {
-		const { resting, progress } = document.querySelector(".shape").dataset
-		return resting === "true" && Math.abs(progress - index) < .05
-	}, index)
+	await waitForProgress(page, names.indexOf(name))
+}
+
+// also between two stops, for example 1.5
+const goToProgress = async (page, progress) => {
+	await page.locator("[data-stop]").evaluateAll((items, progress) => {
+		const centers = items.map(item => {
+			const box = item.getBoundingClientRect()
+			return scrollY + box.top + box.height / 2
+		})
+		const from = Math.floor(progress)
+		const middle = centers[from] + (centers[from + 1] - centers[from]) * (progress - from)
+		scrollTo({ top: middle - innerHeight / 2, behavior: "instant" })
+	}, progress)
+	await waitForProgress(page, progress)
 }
 
 const collectErrors = page => {
@@ -55,34 +71,58 @@ test("starts at the right form when opened halfway", async ({ page }) => {
 	expect(await page.locator("#music").evaluate(item => Math.abs(item.getBoundingClientRect().top))).toBeLessThan(2)
 })
 
-test("starts at the right form when reloaded halfway", async ({ page }) => {
-	await recordFirstProgress(page)
-	await page.goto("/")
-	await goTo(page, "clothing")
-	const before = await page.evaluate(() => scrollY)
-	await page.reload()
-	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
-	expect(await page.evaluate(() => window.firstProgress)).toBeGreaterThan(5.5)
-	expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(2)
-})
+for (const url of ["/", "/#music"]) {
+	test(`starts at the right form when reloaded halfway on ${url}`, async ({ page }) => {
+		await recordFirstProgress(page)
+		await page.goto(url)
+		await page.locator("html[data-shape]").waitFor()
+		await goTo(page, "cars")
+		const before = await page.evaluate(() => scrollY)
+		await page.reload()
+		await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+		expect(await page.evaluate(() => window.firstProgress)).toBeGreaterThan(6.5)
+		expect(Math.abs(await page.evaluate(() => scrollY) - before)).toBeLessThan(2)
+	})
+}
 
-test("keeps what the visitor is reading in place when the shape starts later", async ({ page }) => {
-	let startShape
-	const isReading = new Promise(resolve => startShape = resolve)
+// opens the page without the shape. The returned function lets the shape start and waits for it.
+const openWithLateShape = async (page, url) => {
+	let release
+	const isReleased = new Promise(resolve => release = resolve)
 	await page.route("**/_astro/*.js", async route => {
-		await isReading
+		await isReleased
 		await route.continue()
 	})
-	await page.goto("/", { waitUntil: "commit" })
-	const heading = page.locator("#clothing h2")
-	// the text is in the middle of the screen before the shape runs
-	await heading.evaluate(item => item.scrollIntoView({ block: "center" }))
-	const top = () => heading.evaluate(item => item.getBoundingClientRect().top)
-	const before = await top()
-	startShape()
-	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
-	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting)
-	expect(Math.abs(await top() - before)).toBeLessThan(2)
+	await page.goto(url, { waitUntil: "commit" })
+	await page.locator("#contact").waitFor()
+	return async () => {
+		release()
+		await page.waitForFunction(() => document.querySelector(".shape").dataset.resting)
+	}
+}
+
+const getTop = locator => locator.evaluate(item => item.getBoundingClientRect().top)
+
+for (const url of ["/", "/#music"]) {
+	test(`keeps what the visitor is reading in place when the shape starts later on ${url}`, async ({ page }) => {
+		const startShape = await openWithLateShape(page, url)
+		const heading = page.locator("#cars h2")
+		// a real wheel: the browser handles a scroll by the visitor differently from one by a script
+		await page.mouse.move(100, 100)
+		await page.mouse.wheel(0, await getTop(heading) - 300)
+		await expect.poll(async () => Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
+		await startShape()
+		await page.waitForLoadState("load")
+		expect(Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
+		await expect(page).toHaveURL(url)
+	})
+}
+
+test("goes to the target of the url when the shape starts later", async ({ page }) => {
+	const startShape = await openWithLateShape(page, "/#music")
+	await startShape()
+	await page.waitForLoadState("load")
+	expect(Math.abs(await getTop(page.locator("#music")))).toBeLessThan(2)
 })
 
 test("stays at the top when the page opens normally", async ({ page }) => {
@@ -100,21 +140,35 @@ test("stands still with reduced motion", async ({ page }) => {
 	expect(second.equals(first)).toBe(true)
 })
 
-test("follows the theme, also with reduced motion", async ({ page }) => {
+test("redraws by itself when the theme changes, also with reduced motion", async ({ page }) => {
 	await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
 	await page.goto("/")
 	await goTo(page, "contact")
-	// the canvas itself, not the page around it: it is read right after a draw of its own
-	const readShape = () => page.evaluate(() => new Promise(resolve => {
-		dispatchEvent(new Event("resize"))
-		requestAnimationFrame(() => resolve(document.querySelector(".shape").toDataURL()))
-	}))
+	// a piece of the middle of the sphere, so the color of the page itself can't change it
+	const { width, height } = page.viewportSize()
+	const [x, y] = width < 800 ? [width * .5, height * .45] : [width * .7, height * .5]
+	const readShape = async () => (await page.screenshot({ clip: { x: x - 5, y: y - 5, width: 10, height: 10 } })).toString("base64")
 	const light = await readShape()
 	await page.emulateMedia({ colorScheme: "dark" })
-	const dark = await readShape()
-	expect(dark).not.toBe(light)
+	await expect.poll(readShape).not.toBe(light)
 	await page.getByRole("button", { name: "Light mode" }).click()
-	expect(await readShape()).toBe(light)
+	await expect.poll(readShape).toBe(light)
+})
+
+test("stays out of the text between About and Work", async ({ page }) => {
+	await page.goto("/")
+	await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+	for (const progress of [1, 1.15, 1.3, 1.4, 1.5, 1.6, 1.7]) {
+		await goToProgress(page, progress)
+		const boxes = await page.locator("#about h2, #about li, .work-intro > *").evaluateAll(items => items.map(item => {
+			const { left, top, right, bottom } = item.getBoundingClientRect()
+			return { x: left, y: Math.max(top, 0), width: right - left, height: Math.min(bottom, innerHeight) - Math.max(top, 0) }
+		}).filter(({ height }) => height >= 1))
+		for (const clip of boxes) {
+			const { channels } = await sharp(await page.screenshot({ clip })).stats()
+			expect(Math.max(...channels.map(({ stdev }) => stdev)), `shape behind text at ${progress}`).toBe(0)
+		}
+	}
 })
 
 test("works without WebGL2", async ({ page }) => {

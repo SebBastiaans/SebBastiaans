@@ -1,4 +1,5 @@
 import { forms } from "./forms.js"
+import { clamp, mix } from "./numbers.js"
 import { createRenderer, HALF_HEIGHT } from "./renderer.js"
 import { approach, findProgress, findSegment, splitMix } from "./scroll.js"
 import { getStop, mixStops, stops } from "./stops.js"
@@ -6,8 +7,8 @@ import { getStop, mixStops, stops } from "./stops.js"
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const panelWidth = forms[formIndexes.panel].width
 
-const mix = (a, b, amount) => a + (b - a) * amount
-const clamp = (value, min, max) => Math.min(max, Math.max(min, value))
+// only the first start may go to the target of the url, a restart never moves the page
+let isFirstStart = true
 
 // Connects the page to the renderer. Returns a function that stops the shape and cleans everything up.
 // getBands: loudness of the bass, mids and highs from 0 to 1, or null when no music plays.
@@ -96,8 +97,8 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		// amount: how far the form is. heightAmount: how far the shape is on its way up or down.
 		let amount = whole
 		let heightAmount = whole
-		if (stops[to].isLine) [amount, heightAmount] = splitMix(whole)
-		else if (stops[from].isLine) [heightAmount, amount] = splitMix(whole)
+		if (stops[from].firstStep === "move") [heightAmount, amount] = splitMix(whole)
+		if (stops[from].firstStep === "change") [amount, heightAmount] = splitMix(whole)
 		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
 		const look = mixStops(getStop(from, narrowScreen.matches), getStop(to, narrowScreen.matches), amount, theme)
 		const start = getPose(from)
@@ -179,7 +180,7 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		canvas.hidden = true
 		delete canvas.dataset.progress
 		delete canvas.dataset.resting
-		delete root.dataset.shape
+		keepPlace(() => delete root.dataset.shape)
 	}
 }
 
@@ -193,18 +194,43 @@ function tryToCreateRenderer(canvas, isNarrow) {
 	}
 }
 
-// Makes room for the shape between the sections. What the visitor is looking at stays in its place.
+// Makes room for the shape between the sections
 function showShape(root) {
-	const hashTarget = document.getElementById(location.hash.slice(1))
-	const middle = innerHeight / 2
-	const section = [...document.querySelectorAll("section")].findLast(item => item.getBoundingClientRect().top <= middle)
-	// the first text of the section: the section itself gets space above its text
+	const target = isFirstStart && document.getElementById(location.hash.slice(1))
+	// after a reload the browser goes back to where the visitor was, not to the target
+	const isReload = performance.getEntriesByType("navigation")[0]?.type !== "navigate"
+	const goesToTarget = target && !isReload && !hasLeft(target)
+	if (target && !isReload && !goesToTarget) preventLateJump()
+	isFirstStart = false
+	keepPlace(() => root.dataset.shape = "running")
+	if (goesToTarget) target.scrollIntoView({ behavior: "instant" })
+}
+
+// Did the visitor scroll away from the target of the url?
+function hasLeft(target) {
+	// at the top: some browsers only go to the target after this script
+	if (scrollY === 0 && !document.querySelector(":target")) return false
+	const end = document.documentElement.scrollHeight - innerHeight
+	return Math.abs(scrollY - Math.min(scrollY + target.getBoundingClientRect().top, end)) >= 2
+}
+
+// Chromium goes to the target just before the load event, also when the visitor already scrolled away.
+// Without a hash there is nothing to go to, so the url gets it back after that.
+function preventLateJump() {
+	if (document.readyState === "complete") return
+	const url = location.href
+	history.replaceState(history.state, "", location.pathname + location.search)
+	addEventListener("load", () => history.replaceState(history.state, "", url), { once: true })
+}
+
+// Runs a change of the layout, while the text the visitor is looking at stays in its place
+function keepPlace(change) {
+	const sections = [...document.querySelectorAll("section")]
+	const section = sections.findLast(item => item.getBoundingClientRect().top <= innerHeight / 2)
+	// the first text and not the section itself, which gets space above its text
 	const text = section?.firstElementChild
 	const isAtTop = scrollY === 0
 	const oldTop = text?.getBoundingClientRect().top
-
-	root.dataset.shape = "running"
-
-	if (hashTarget) hashTarget.scrollIntoView({ behavior: "instant" })
-	else if (text && !isAtTop) scrollBy({ top: text.getBoundingClientRect().top - oldTop, behavior: "instant" })
+	change()
+	if (text && !isAtTop) scrollBy({ top: text.getBoundingClientRect().top - oldTop, behavior: "instant" })
 }

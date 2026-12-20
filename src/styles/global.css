@@ -96,6 +96,13 @@ html[data-shape="running"] hr {
 	visibility: hidden;
 }
 
+/* a free column for the shape next to the photo and the list */
+@media (width < 800px) {
+	html[data-shape="running"] #about ul {
+		max-width: min(34ch, 62%);
+	}
+}
+
 @media (width >= 800px) {
 	html[data-shape="running"] .middle {
 		justify-content: center;

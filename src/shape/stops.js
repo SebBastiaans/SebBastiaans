@@ -1,11 +1,14 @@
+import { mix } from "./numbers.js"
+
 // What the shape looks like at every stop of the page.
 // Intro, music, clothing, cars and contact come from the prototype. About, the panel and stack are new.
 // at: middle of the shape, from -1 to 1 of the screen. fit: the part of the screen width it may fill.
 // A tracked stop takes its place and size from its element in the page, so it has no at, size and fit.
-// A line passes the text of its neighbours, so the shape only moves up or down there while it is flat.
+// firstStep: what the shape does first on its way to the next stop, "move" up or down or "change" its form.
+// That keeps it out of the text there: about is gone before Work comes in, and only a thin line passes the rest.
+// Without firstStep both happen at the same time.
 
 const toRgb = hex => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255)
-const mix = (a, b, amount) => a + (b - a) * amount
 const mixAll = (a, b, amount) => a.map((value, index) => mix(value, b[index], amount))
 
 const intro = {
@@ -23,11 +26,11 @@ const panel = {
 
 export const stops = [
 	intro,
-	{ ...intro, name: "about", at: [.74, .3], size: .55, fit: .2 },
+	{ ...intro, name: "about", at: [-.44, 0], size: .8, fit: .4, firstStep: "move" },
 	{ ...panel, name: "work-first" },
-	{ ...panel, name: "work-last" },
+	{ ...panel, name: "work-last", firstStep: "change" },
 	{
-		name: "stack", form: "wave", isTracked: true, isLine: true, turn: [.5, 0], follow: 0, color: music.color,
+		name: "stack", form: "wave", isTracked: true, firstStep: "move", turn: [.5, 0], follow: 0, color: music.color,
 		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0]
 	},
 	music,
@@ -48,7 +51,7 @@ export const stops = [
 // values that change under 800px, merged over the wide ones
 const narrow = {
 	intro: { at: [.1, .22], size: 1, fit: .78 },
-	about: { at: [.5, .55], size: .4, fit: .78 },
+	about: { at: [.68, .4], size: .4, fit: .29 },
 	music: { at: [0, .3], size: 1, fit: 1.9 },
 	clothing: { at: [0, .24], size: .85, fit: .8 },
 	cars: { at: [0, .24], size: 1.2, fit: .88 },

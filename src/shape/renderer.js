@@ -1,4 +1,5 @@
 import { forms, formsSource } from "./forms.js"
+import { mix } from "./numbers.js"
 import shapeVertex from "./shaders/shape.vertex.glsl?raw"
 import shapeFragment from "./shaders/shape.fragment.glsl?raw"
 import shadowVertex from "./shaders/shadow.vertex.glsl?raw"
@@ -12,8 +13,6 @@ const FAR = 30
 
 // half the height of what the camera sees, in the units of the forms
 export const HALF_HEIGHT = DISTANCE / FOCAL
-
-const mix = (a, b, amount) => a + (b - a) * amount
 
 // Draws one state of the shape. Returns null without WebGL2, throws when a shader doesn't compile.
 export function createRenderer(canvas, isNarrow) {
@@ -125,18 +124,23 @@ export function createRenderer(canvas, isNarrow) {
 
 function createProgram(gl, vertex, fragment) {
 	const program = gl.createProgram()
+	const fail = message => {
+		gl.deleteProgram(program)
+		throw new Error(message)
+	}
 	for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
 		const shader = gl.createShader(type)
 		gl.shaderSource(shader, source)
 		gl.compileShader(shader)
-		if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
+		const error = !gl.getShaderParameter(shader, gl.COMPILE_STATUS) && gl.getShaderInfoLog(shader)
 		gl.attachShader(program, shader)
-		// the program keeps it until the program itself is deleted
+		// the program keeps its shaders until the program itself is deleted
 		gl.deleteShader(shader)
+		if (error !== false) fail(error)
 	}
 	gl.bindAttribLocation(program, 0, "uv")
 	gl.linkProgram(program)
-	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program))
+	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(program))
 	const uniforms = {}
 	for (let index = 0; index < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); index++) {
 		const { name } = gl.getActiveUniform(program, index)
