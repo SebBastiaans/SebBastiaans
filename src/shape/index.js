@@ -200,7 +200,6 @@ function showShape(root) {
 	// after a reload the browser goes back to where the visitor was, not to the target
 	const isReload = performance.getEntriesByType("navigation")[0]?.type !== "navigate"
 	const goesToTarget = target && !isReload && !hasLeft(target)
-	if (target && !isReload && !goesToTarget) preventLateJump()
 	isFirstStart = false
 	keepPlace(() => root.dataset.shape = "running")
 	if (goesToTarget) target.scrollIntoView({ behavior: "instant" })
@@ -212,15 +211,6 @@ function hasLeft(target) {
 	if (scrollY === 0 && !document.querySelector(":target")) return false
 	const end = document.documentElement.scrollHeight - innerHeight
 	return Math.abs(scrollY - Math.min(scrollY + target.getBoundingClientRect().top, end)) >= 2
-}
-
-// Chromium goes to the target just before the load event, also when the visitor already scrolled away.
-// Without a hash there is nothing to go to, so the url gets it back after that.
-function preventLateJump() {
-	if (document.readyState === "complete") return
-	const url = location.href
-	history.replaceState(history.state, "", location.pathname + location.search)
-	addEventListener("load", () => history.replaceState(history.state, "", url), { once: true })
 }
 
 // Runs a change of the layout, while the text the visitor is looking at stays in its place

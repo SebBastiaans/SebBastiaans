@@ -85,18 +85,14 @@ for (const url of ["/", "/#music"]) {
 	})
 }
 
-// opens the page without the shape. The returned function lets the shape start and waits for it.
+// Opens the page without the shape, until load has fired. The returned function starts the shape and waits for it.
 const openWithLateShape = async (page, url) => {
-	let release
-	const isReleased = new Promise(resolve => release = resolve)
-	await page.route("**/_astro/*.js", async route => {
-		await isReleased
-		await route.continue()
-	})
-	await page.goto(url, { waitUntil: "commit" })
-	await page.locator("#contact").waitFor()
+	await page.route("**/_astro/*.js", route => route.abort(), { times: 1 })
+	await page.goto(url)
+	await expect(page.locator("html")).not.toHaveAttribute("data-shape")
 	return async () => {
-		release()
+		// ?late: the browser remembers that the first request failed
+		await page.evaluate(() => import(`${document.querySelector("script[src*='_astro']").src}?late`))
 		await page.waitForFunction(() => document.querySelector(".shape").dataset.resting)
 	}
 }
@@ -107,21 +103,19 @@ for (const url of ["/", "/#music"]) {
 	test(`keeps what the visitor is reading in place when the shape starts later on ${url}`, async ({ page }) => {
 		const startShape = await openWithLateShape(page, url)
 		const heading = page.locator("#cars h2")
-		// a real wheel: the browser handles a scroll by the visitor differently from one by a script
 		await page.mouse.move(100, 100)
 		await page.mouse.wheel(0, await getTop(heading) - 300)
 		await expect.poll(async () => Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
 		await startShape()
-		await page.waitForLoadState("load")
 		expect(Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
 		await expect(page).toHaveURL(url)
 	})
 }
 
-test("goes to the target of the url when the shape starts later", async ({ page }) => {
+test("stays at the target of the url when the shape starts later", async ({ page }) => {
 	const startShape = await openWithLateShape(page, "/#music")
+	await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
 	await startShape()
-	await page.waitForLoadState("load")
 	expect(Math.abs(await getTop(page.locator("#music")))).toBeLessThan(2)
 })
 
@@ -184,16 +178,32 @@ test("works without WebGL2", async ({ page }) => {
 	expect(errors).toEqual([])
 })
 
-test("works when a shader doesn't compile, and says so in the console", async ({ page }) => {
-	const errors = collectErrors(page)
-	await page.addInitScript(() => {
-		const { shaderSource } = WebGL2RenderingContext.prototype
-		WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
-			shaderSource.call(this, shader, `${source} broken`)
-		}
+// a uniform that is only in the shader that has to fail
+for (const [name, uniform] of [["shape", "uSweep"], ["shadow", "uStrength"]]) {
+	test(`works when the ${name} shader doesn't compile, and says so in the console`, async ({ page }) => {
+		const errors = collectErrors(page)
+		await page.addInitScript(uniform => {
+			const { shaderSource, createProgram, deleteProgram } = WebGL2RenderingContext.prototype
+			window.programs = new Set()
+			Object.assign(WebGL2RenderingContext.prototype, {
+				shaderSource(shader, source) {
+					shaderSource.call(this, shader, source.includes(uniform) ? `${source} broken` : source)
+				},
+				createProgram() {
+					const program = createProgram.call(this)
+					window.programs.add(program)
+					return program
+				},
+				deleteProgram(program) {
+					deleteProgram.call(this, program)
+					window.programs.delete(program)
+				}
+			})
+		}, uniform)
+		await page.goto("/")
+		await expect.poll(() => errors.length).toBe(1)
+		expect(errors[0]).toContain("ERROR")
+		await expectPageWithoutShape(page)
+		expect(await page.evaluate(() => window.programs.size)).toBe(0)
 	})
-	await page.goto("/")
-	await expect.poll(() => errors.length).toBe(1)
-	expect(errors[0]).toContain("ERROR")
-	await expectPageWithoutShape(page)
-})
+}

@@ -20,7 +20,13 @@ export function createRenderer(canvas, isNarrow) {
 	if (!gl) return null
 
 	const shape = createProgram(gl, shapeVertex.replace("#include forms", formsSource), shapeFragment)
-	const shadow = createProgram(gl, shadowVertex, shadowFragment)
+	let shadow
+	try {
+		shadow = createProgram(gl, shadowVertex, shadowFragment)
+	} catch (error) {
+		gl.deleteProgram(shape.program)
+		throw error
+	}
 	const grid = isNarrow ? createGrid(gl, 240, 130) : createGrid(gl, 320, 180)
 	const quad = createGrid(gl, 1, 1)
 	const texture = gl.createTexture()
