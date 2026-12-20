@@ -38,7 +38,7 @@ test("a narrow screen merges its values over the wide ones", () => {
 	assert.deepEqual(getStop(0, false).at, [.36, .06])
 	assert.deepEqual(getStop(0, true).at, [.1, .22])
 	assert.equal(getStop(0, true).fit, .78)
-	assert.deepEqual(getStop(0, true).turn, [0, 0])
+	assert.deepEqual(getStop(0, true).turn, [.45, 0])
 	assert.deepEqual(getStop(1, true).at, [.68, .4])
 	assert.equal(getStop(1, true).size, .4)
 })
@@ -49,4 +49,14 @@ test("a tracked stop takes its place from the page", () => {
 		assert.equal(stop.isTracked, true)
 		for (const key of ["at", "size", "fit"]) assert.equal(key in stop, false)
 	}
+})
+
+test("the globe is there at intro and about and fades out to the other stops", () => {
+	const [intro, about, work] = ["intro", "about", "work-first"].map(byName)
+	assert.equal(intro.globe, 1)
+	assert.equal(about.globe, 1)
+	assert.equal(mixStops(intro, about, .5, "light").globe, 1)
+	assert.equal(mixStops(about, work, .5, "light").globe, .5)
+	for (const name of ["work-first", "work-last", "stack", "music", "clothing", "cars", "contact"])
+		assert.equal(byName(name).globe, 0)
 })

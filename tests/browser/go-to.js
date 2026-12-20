@@ -6,12 +6,8 @@ const waitForProgress = (page, progress) => page.waitForFunction(progress => {
 	return resting === "true" && Math.abs(current - progress) < .006
 }, progress)
 
-// the font and the lazy photo of About move the text when they load, after the place to scroll to is chosen
-const waitForLayout = page => page.evaluate(async () => {
-	const photo = document.querySelector(".profile-photo")
-	photo.loading = "eager"
-	await Promise.all([document.fonts.ready, photo.decode()])
-})
+// the font moves the text when it loads, after the place to scroll to is chosen
+const waitForLayout = page => page.evaluate(() => document.fonts.ready)
 
 export const goTo = async (page, name) => {
 	await waitForLayout(page)

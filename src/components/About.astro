@@ -1,12 +1,5 @@
----
-import { Picture } from "astro:assets"
-import profilePhoto from "../assets/pics/IMG_7841-face.png"
----
-
 <section id="about" class="middle right" data-stop="about">
 	<h2>About</h2>
-	<!-- decorative: the photo says nothing the text doesn't -->
-	<Picture class="profile-photo" src={profilePhoto} alt="" formats={["avif", "webp"]} widths={[420, 840]} sizes="14rem" />
 	<ul>
 		<li>Specializing in responsive, accessible, performant, progressively enhanced websites</li>
 		<li>Understanding design, translating it to code</li>
@@ -26,12 +19,5 @@ import profilePhoto from "../assets/pics/IMG_7841-face.png"
 
 	li + li {
 		margin-top: 0.5rem;
-	}
-
-	.profile-photo {
-		display: block;
-		width: min(100%, 14rem);
-		height: auto;
-		border-radius: 0.25rem;
 	}
 </style>

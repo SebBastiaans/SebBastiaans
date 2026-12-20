@@ -3,6 +3,7 @@ import { mix } from "./numbers.js"
 // What the shape looks like at every stop of the page.
 // Intro, music, clothing, cars and contact come from the prototype. About, the panel and stack are new.
 // at: middle of the shape, from -1 to 1 of the screen. fit: the part of the screen width it may fill.
+// globe: from 0 to 1, how much of the globe is drawn on the sphere. Only intro and about have it.
 // A tracked stop takes its place and size from its element in the page, so it has no at, size and fit.
 // movesFirst: on its way to the next stop the shape first moves up or down and then changes its form, so only a thin
 // line passes the text there. Without it both happen at the same time.
@@ -16,16 +17,16 @@ const toRgb = hex => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2)
 const mixAll = (a, b, amount) => a.map((value, index) => mix(value, b[index], amount))
 
 const intro = {
-	name: "intro", form: "sphere", at: [.36, .06], size: 1.12, fit: .5, turn: [0, 0], follow: 1,
-	color: { light: "#dcdeda", dark: "#b9bfba" }, material: [0, 0, 0, .15], shadow: .2, floor: -1.35
+	name: "intro", form: "sphere", at: [.36, .06], size: 1.12, fit: .5, turn: [.45, 0], follow: 1,
+	color: { light: "#dcdeda", dark: "#b9bfba" }, material: [0, 0, 0, .15], shadow: .2, floor: -1.35, globe: 1
 }
 const music = {
 	name: "music", form: "wave", at: [0, .18], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
-	color: { light: "#3a645c", dark: "#4f8278" }, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1]
+	color: { light: "#3a645c", dark: "#4f8278" }, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
 }
 const panel = {
 	form: "panel", isTracked: true, turn: [0, 0], follow: 0, color: intro.color,
-	material: [0, 0, 1, 0], shadow: 0, floor: -1.2
+	material: [0, 0, 1, 0], shadow: 0, floor: -1.2, globe: 0
 }
 
 export const stops = [
@@ -40,20 +41,20 @@ export const stops = [
 	} },
 	{
 		name: "stack", form: "wave", isTracked: true, movesFirst: true, turn: [.5, 0], follow: 0, color: music.color,
-		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0]
+		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0], globe: 0
 	},
 	music,
 	{
 		name: "clothing", form: "cloth", at: [-.4, 0], size: 1.18, fit: .42, turn: [0, .3], follow: 1,
-		color: { light: "#c9cbc2", dark: "#8f9992" }, material: [0, 1, 0, .4], shadow: 0, floor: -1.5
+		color: { light: "#c9cbc2", dark: "#8f9992" }, material: [0, 1, 0, .4], shadow: 0, floor: -1.5, globe: 0
 	},
 	{
 		name: "cars", form: "car", at: [.08, .14], size: 1.2, fit: .74, turn: [.2, -.42], follow: 1,
-		color: { light: "#262c2c", dark: "#46504f" }, material: [1, 0, 0, 0], shadow: .5, floor: -.42
+		color: { light: "#262c2c", dark: "#46504f" }, material: [1, 0, 0, 0], shadow: .5, floor: -.42, globe: 0
 	},
 	{
 		name: "contact", form: "sphere", at: [.4, 0], size: .13, fit: .5, turn: [0, 0], follow: 1,
-		color: { light: "#3f6660", dark: "#79aa9f" }, material: [0, 0, 0, .1], shadow: .2, floor: -1.8
+		color: { light: "#3f6660", dark: "#79aa9f" }, material: [0, 0, 0, .1], shadow: .2, floor: -1.8, globe: 0
 	}
 ]
 
@@ -86,6 +87,7 @@ export function mixStops(a, b, amount, theme) {
 		floor: mix(a.floor, b.floor, amount),
 		turn: mixAll(a.turn, b.turn, amount),
 		follow: mix(a.follow, b.follow, amount),
+		globe: mix(a.globe, b.globe, amount),
 		wave
 	}
 }

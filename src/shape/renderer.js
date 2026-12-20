@@ -11,6 +11,9 @@ const FOCAL = 1 / Math.tan(35 * Math.PI / 360)
 const NEAR = .1
 const FAR = 30
 
+// the green of the page, from 0 to 1
+const ACCENT = { light: [0x3a, 0x64, 0x5c].map(value => value / 255), dark: [0x4f, 0x82, 0x78].map(value => value / 255) }
+
 // half the height of what the camera sees, in the units of the forms
 export const HALF_HEIGHT = DISTANCE / FOCAL
 
@@ -30,7 +33,9 @@ export function createRenderer(canvas, isNarrow) {
 	const grid = isNarrow ? createGrid(gl, 240, 130) : createGrid(gl, 320, 180)
 	const quad = createGrid(gl, 1, 1)
 	const texture = gl.createTexture()
+	const landTexture = gl.createTexture()
 	let hasPicture = false
+	let hasLand = false
 	let projection
 
 	gl.enable(gl.DEPTH_TEST)
@@ -64,6 +69,20 @@ export function createRenderer(canvas, isNarrow) {
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, isVideo ? gl.LINEAR : gl.LINEAR_MIPMAP_LINEAR)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
 		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+	}
+
+	// map: the image of the land. It lives on its own texture unit, next to the picture.
+	function setLand(map) {
+		gl.activeTexture(gl.TEXTURE1)
+		gl.bindTexture(gl.TEXTURE_2D, landTexture)
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, map)
+		// the shader reads the map at the middle of a dot, so no smaller versions. The map wraps around the globe.
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+		gl.activeTexture(gl.TEXTURE0)
+		hasLand = true
 	}
 
 	function draw(state) {
@@ -116,6 +135,11 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniform4fv(uniforms.uMaterial, look.material)
 		gl.uniform1f(uniforms.uSweep, state.sweep)
 		gl.uniform1i(uniforms.uHasPicture, Number(hasPicture))
+		gl.uniform1f(uniforms.uGlobe, look.globe)
+		gl.uniform1f(uniforms.uLongitude, state.longitude)
+		gl.uniform1i(uniforms.uLand, 1)
+		gl.uniform1i(uniforms.uHasLand, Number(hasLand))
+		gl.uniform3fv(uniforms.uAccent, state.isDark ? ACCENT.dark : ACCENT.light)
 		gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0)
 	}
 
@@ -126,9 +150,10 @@ export function createRenderer(canvas, isNarrow) {
 			for (const buffer of buffers) gl.deleteBuffer(buffer)
 		}
 		gl.deleteTexture(texture)
+		gl.deleteTexture(landTexture)
 	}
 
-	return { resize, setPicture, draw, destroy }
+	return { resize, setPicture, setLand, draw, destroy }
 }
 
 function createProgram(gl, vertex, fragment) {

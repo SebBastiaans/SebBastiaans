@@ -1,4 +1,6 @@
 import { forms } from "./forms.js"
+import { START_LONGITUDE, turnGlobe } from "./globe.js"
+import landUrl from "../assets/land.png?url"
 import { clamp, mix } from "./numbers.js"
 import { createPicture } from "./picture.js"
 import { MEASURED_FRAMES, nextQuality, startQuality } from "./quality.js"
@@ -20,6 +22,19 @@ const IN_VIEW = .63
 // just before the landing, as a part of the way: from here on the shape moves exactly along with the page
 const ARRIVAL = REST + .015
 
+// the map of the land, loaded once. It resolves to null when it can't be loaded: the globe is a plain sphere then.
+let land
+
+function loadLand() {
+	land ??= new Promise(resolve => {
+		const image = new Image()
+		image.onload = () => resolve(image)
+		image.onerror = () => resolve(null)
+		image.src = landUrl
+	})
+	return land
+}
+
 // only the first start may go to the target of the url, a restart never moves the page
 let isFirstStart = true
 
@@ -33,7 +48,9 @@ const LONGEST_FRAME = 100
 export function startShape(canvas, options = {}) {
 	// one for the whole visit: a restart keeps what the speed of the screen has taught
 	const speed = { state: startQuality }
-	let running = start(canvas, options, speed)
+	// the longitude in front of the globe: a restart continues where the globe was
+	const globe = { longitude: START_LONGITUDE }
+	let running = start(canvas, options, speed, globe)
 	let savedProgress = null
 	let savedPlace
 	const listeners = new AbortController()
@@ -49,7 +66,7 @@ export function startShape(canvas, options = {}) {
 		if (running) return
 		// when the visitor has scrolled meanwhile, the shape starts at the place the page is at now
 		const hasScrolled = !savedPlace || hasScrolledSince(savedPlace)
-		running = start(canvas, options, speed, hasScrolled ? null : savedProgress, savedPlace)
+		running = start(canvas, options, speed, globe, hasScrolled ? null : savedProgress, savedPlace)
 	}, { signal })
 	return () => {
 		listeners.abort()
@@ -61,7 +78,7 @@ export function startShape(canvas, options = {}) {
 // Starts one run of the shape: one loop, one renderer, its own listeners.
 // startProgress: the progress to continue from, or null to take the scroll position.
 // startPlace: what stop() returned of an earlier run, to put the page back exactly.
-function start(canvas, { getBands = () => null }, speed, startProgress = null, startPlace) {
+function start(canvas, { getBands = () => null }, speed, globe, startProgress = null, startPlace) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
@@ -204,6 +221,7 @@ function start(canvas, { getBands = () => null }, speed, startProgress = null, s
 	function updateMotion(delta, isStill) {
 		const oldX = mouse.smoothX
 		if (!isStill) {
+			globe.longitude = turnGlobe(globe.longitude, delta)
 			time += delta
 			mouse.smoothX = approach(mouse.smoothX, mouse.x, delta, 5)
 			mouse.smoothY = approach(mouse.smoothY, mouse.y, delta, 5)
@@ -242,6 +260,7 @@ function start(canvas, { getBands = () => null }, speed, startProgress = null, s
 				look.turn[1] + mouse.smoothX * .12 * look.follow
 			],
 			time,
+			longitude: globe.longitude,
 			bands,
 			mouse: [(mouse.smoothX * halfWidth - x) / scale, (mouse.smoothY * HALF_HEIGHT - y) / scale],
 			presence,
@@ -274,6 +293,7 @@ function start(canvas, { getBands = () => null }, speed, startProgress = null, s
 		// after the drawing: the shape and the image of the page change places in the same frame
 		root.dataset.work = landed ? "landed" : progress < firstProject ? "before" : "after"
 		canvas.dataset.progress = progress
+		canvas.dataset.longitude = globe.longitude
 		canvas.dataset.resting = isResting
 		// landed and at rest there is nothing to do until the next scroll
 		if (!isStill && !(landed && isResting)) requestDraw()
@@ -302,6 +322,13 @@ function start(canvas, { getBands = () => null }, speed, startProgress = null, s
 	})
 
 	resize()
+	// the first frame doesn't wait for the map
+	let isStopped = false
+	loadLand().then(map => {
+		if (!map || isStopped) return
+		renderer.setLand(map)
+		requestDraw()
+	})
 	showShape(root, startPlace)
 	measureStops()
 	addEventListener("resize", resize, { signal })
@@ -317,6 +344,7 @@ function start(canvas, { getBands = () => null }, speed, startProgress = null, s
 	bodySize.observe(document.body)
 
 	function stop() {
+		isStopped = true
 		cancelAnimationFrame(frame)
 		listeners.abort()
 		bodySize.disconnect()
@@ -324,6 +352,7 @@ function start(canvas, { getBands = () => null }, speed, startProgress = null, s
 		canvas.hidden = true
 		delete canvas.dataset.progress
 		delete canvas.dataset.resting
+		delete canvas.dataset.longitude
 		delete root.dataset.work
 		return keepPlace(() => delete root.dataset.shape)
 	}
