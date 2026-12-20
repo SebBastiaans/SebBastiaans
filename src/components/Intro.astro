@@ -1,4 +1,55 @@
 <section id="intro" data-stop="intro">
 	<h1>Seb Bastiaans</h1>
 	<p>Front-end development &amp; design. Utrecht, The Netherlands.</p>
+	<!-- shown by the shape, which also puts it just below the globe: without it the button does nothing -->
+	<button class="my-world" type="button" aria-pressed="false" hidden>My world</button>
 </section>
+
+<style>
+	section {
+		position: relative;
+	}
+
+	/* small text, not a heading: the name stays the most important */
+	.my-world {
+		position: absolute;
+		left: var(--globe-x);
+		top: calc(var(--globe-bottom) + 1rem);
+		translate: -50% 0;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0 0.75rem;
+		border: 0;
+		background: none;
+		color: var(--color-soft);
+		font: inherit;
+		font-size: 0.875rem;
+		letter-spacing: 0.08em;
+		text-transform: uppercase;
+		cursor: pointer;
+	}
+
+	.my-world[hidden] {
+		display: none;
+	}
+
+	/* a small dot that is filled while the globe is switched on */
+	.my-world::before {
+		content: "";
+		width: 0.5rem;
+		height: 0.5rem;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+	}
+
+	.my-world[aria-pressed="true"] {
+		color: var(--color-text);
+	}
+
+	.my-world[aria-pressed="true"]::before {
+		background: currentColor;
+	}
+</style>

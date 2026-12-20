@@ -6,7 +6,7 @@ import shadowVertex from "./shaders/shadow.vertex.glsl?raw"
 import shadowFragment from "./shaders/shadow.fragment.glsl?raw"
 
 // the camera looks straight at the shape from this distance, with a view of 35 degrees
-const DISTANCE = 6
+export const DISTANCE = 6
 const FOCAL = 1 / Math.tan(35 * Math.PI / 360)
 const NEAR = .1
 const FAR = 30
@@ -139,6 +139,8 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniform1f(uniforms.uLongitude, state.longitude)
 		gl.uniform1i(uniforms.uLand, 1)
 		gl.uniform1i(uniforms.uHasLand, Number(hasLand))
+		gl.uniform1f(uniforms.uCyber, state.cyber)
+		gl.uniform1f(uniforms.uGlitch, state.glitch)
 		gl.uniform3fv(uniforms.uAccent, state.isDark ? ACCENT.dark : ACCENT.light)
 		gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0)
 	}

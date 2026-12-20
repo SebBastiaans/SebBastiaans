@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { START_LONGITUDE, TURN_SECONDS, UTRECHT, toMapPlace, turnGlobe } from "../../src/shape/globe.js"
+import { START_LONGITUDE, TURN_SECONDS, UTRECHT, isInsideCircle, toMapPlace, turnGlobe } from "../../src/shape/globe.js"
 
 test("the globe turns once in 60 seconds, eastwards", () => {
 	assert.equal(TURN_SECONDS, 60)
@@ -25,4 +25,13 @@ test("Utrecht is at its place on the map", () => {
 test("the corners of the map are the corners of the world", () => {
 	assert.deepEqual(toMapPlace({ latitude: 90, longitude: -180 }), { u: 0, v: 0 })
 	assert.deepEqual(toMapPlace({ latitude: -90, longitude: 180 }), { u: 1, v: 1 })
+})
+
+test("the edge and the middle are inside the circle, the corner of its square is not", () => {
+	const circle = { x: 100, y: 50, radius: 40 }
+	assert.equal(isInsideCircle({ x: 100, y: 50 }, circle), true)
+	assert.equal(isInsideCircle({ x: 140, y: 50 }, circle), true)
+	assert.equal(isInsideCircle({ x: 100, y: 10 }, circle), true)
+	assert.equal(isInsideCircle({ x: 140, y: 90 }, circle), false)
+	assert.equal(isInsideCircle({ x: 141, y: 50 }, circle), false)
 })

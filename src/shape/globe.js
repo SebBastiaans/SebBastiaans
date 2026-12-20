@@ -18,3 +18,8 @@ export function turnGlobe(longitude, delta, speed = 1) {
 export function toMapPlace({ latitude, longitude }) {
 	return { u: (longitude + 180) / 360, v: (90 - latitude) / 180 }
 }
+
+// Is a point inside a circle? Both in pixels. The page asks this, because the canvas lies behind it.
+export function isInsideCircle(point, circle) {
+	return Math.hypot(point.x - circle.x, point.y - circle.y) <= circle.radius
+}

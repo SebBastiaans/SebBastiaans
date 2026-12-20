@@ -1,10 +1,10 @@
 import { forms } from "./forms.js"
-import { START_LONGITUDE, turnGlobe } from "./globe.js"
+import { isInsideCircle, START_LONGITUDE, turnGlobe } from "./globe.js"
 import landUrl from "../assets/land.png?url"
 import { clamp, mix } from "./numbers.js"
 import { createPicture } from "./picture.js"
 import { MEASURED_FRAMES, nextQuality, startQuality } from "./quality.js"
-import { createRenderer, HALF_HEIGHT } from "./renderer.js"
+import { createRenderer, DISTANCE, HALF_HEIGHT } from "./renderer.js"
 import { approach, findProgress, findPart, findSegment, isLanded, REST, splitMix } from "./scroll.js"
 import { getStop, mixStops, stops } from "./stops.js"
 
@@ -21,6 +21,10 @@ const PASSING_OVERFLOW = 1.2
 const IN_VIEW = .63
 // just before the landing, as a part of the way: from here on the shape moves exactly along with the page
 const ARRIVAL = REST + .015
+
+// the cyberpunk look comes and goes in this many seconds, and the glitch at its start takes this long
+const CYBER_SECONDS = .4
+const GLITCH_SECONDS = .25
 
 // the map of the land, loaded once. It resolves to null when it can't be loaded: the globe is a plain sphere then.
 let land
@@ -50,7 +54,9 @@ export function startShape(canvas, options = {}) {
 	const speed = { state: startQuality }
 	// the longitude in front of the globe: a restart continues where the globe was
 	const globe = { longitude: START_LONGITUDE }
-	let running = start(canvas, options, speed, globe)
+	// the cyberpunk look: pressed is the button, value from 0 to 1 is how far the look is, glitch goes from 1 to 0 at the start
+	const cyber = { isPressed: false, value: 0, glitch: 0 }
+	let running = start(canvas, options, speed, globe, cyber)
 	let savedProgress = null
 	let savedPlace
 	const listeners = new AbortController()
@@ -66,7 +72,7 @@ export function startShape(canvas, options = {}) {
 		if (running) return
 		// when the visitor has scrolled meanwhile, the shape starts at the place the page is at now
 		const hasScrolled = !savedPlace || hasScrolledSince(savedPlace)
-		running = start(canvas, options, speed, globe, hasScrolled ? null : savedProgress, savedPlace)
+		running = start(canvas, options, speed, globe, cyber, hasScrolled ? null : savedProgress, savedPlace)
 	}, { signal })
 	return () => {
 		listeners.abort()
@@ -78,12 +84,13 @@ export function startShape(canvas, options = {}) {
 // Starts one run of the shape: one loop, one renderer, its own listeners.
 // startProgress: the progress to continue from, or null to take the scroll position.
 // startPlace: what stop() returned of an earlier run, to put the page back exactly.
-function start(canvas, { getBands = () => null }, speed, globe, startProgress = null, startPlace) {
+function start(canvas, { getBands = () => null }, speed, globe, cyber, startProgress = null, startPlace) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
 	const narrowScreen = matchMedia("(width < 800px)")
 	const elements = stops.map(({ name }) => document.querySelector(`[data-stop="${name}"]`))
+	const myWorld = document.querySelector(".my-world")
 
 	// visible first: a hidden canvas has no size
 	canvas.hidden = false
@@ -111,6 +118,11 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 	let hasMouse = false
 	let bands = [0, 0, 0]
 	const mouse = { x: 0, y: 0, smoothX: 0, smoothY: 0 }
+	// where the mouse is on the screen in pixels, or null when it isn't there or is no mouse
+	let pointer = null
+	// the circle of the globe on the screen, only while the form is still completely the sphere
+	let circle = null
+	let cyberTarget = 0
 
 	function measureStops() {
 		centers = elements.map(element => {
@@ -119,10 +131,28 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 		})
 	}
 
+	// the circle of a sphere on the screen, in pixels. In perspective it is a bit wider than the ball itself.
+	function toCircle({ x, y, scale }) {
+		const radius = scale * DISTANCE / Math.sqrt(DISTANCE ** 2 - scale ** 2)
+		return {
+			x: (x / halfWidth + 1) / 2 * canvas.clientWidth,
+			y: (1 - y / HALF_HEIGHT) / 2 * canvas.clientHeight,
+			radius: radius / HALF_HEIGHT * canvas.clientHeight / 2
+		}
+	}
+
+	// the button is just below the globe of the intro, which the page has at the top
+	function placeButton() {
+		const { x, y, radius } = toCircle(getPose(0))
+		myWorld.style.setProperty("--globe-x", `${x}px`)
+		myWorld.style.setProperty("--globe-bottom", `${y + radius}px`)
+	}
+
 	function resize() {
 		renderer.resize(Math.min(devicePixelRatio, narrowScreen.matches ? 1.75 : 2) * speed.state.quality)
 		halfWidth = HALF_HEIGHT * canvas.clientWidth / canvas.clientHeight
 		measureStops()
+		placeButton()
 		requestDraw()
 	}
 
@@ -221,7 +251,8 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 	function updateMotion(delta, isStill) {
 		const oldX = mouse.smoothX
 		if (!isStill) {
-			globe.longitude = turnGlobe(globe.longitude, delta)
+			// 2.5 times as fast while the cyberpunk look is on
+			globe.longitude = turnGlobe(globe.longitude, delta, 1 + 1.5 * cyber.value)
 			time += delta
 			mouse.smoothX = approach(mouse.smoothX, mouse.x, delta, 5)
 			mouse.smoothY = approach(mouse.smoothY, mouse.y, delta, 5)
@@ -237,6 +268,20 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 			// up with the beat, down more slowly
 			bands = bands.map((value, index) => approach(value, loudness[index], delta, loudness[index] > value ? 28 : 7))
 		}
+	}
+
+	// The cyberpunk look is on while the mouse is inside the circle of the globe or the button is pressed, and only while
+	// the form is still completely the sphere: from the intro up to the rest zone after About.
+	function updateCyber(delta, isStill, state) {
+		circle = state && progress <= 1 + REST ? toCircle({ x: state.offset[0], y: state.offset[1], scale: state.scale }) : null
+		const isOn = circle && (cyber.isPressed || (pointer && isInsideCircle(pointer, circle)))
+		const target = isOn ? 1 : 0
+		// the glitch starts when the look starts, and never again while it stays on
+		if (target > cyberTarget && !isStill) cyber.glitch = 1
+		cyberTarget = target
+		cyber.glitch = isStill ? 0 : Math.max(0, cyber.glitch - delta / GLITCH_SECONDS)
+		const reach = delta / CYBER_SECONDS
+		cyber.value = isStill ? target : cyber.value + clamp(target - cyber.value, -reach, reach)
 	}
 
 	function createState() {
@@ -283,20 +328,24 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 		updateMotion(delta, isStill)
 		const landed = isLanded(progress, firstProject, lastProject)
 		const isResting = Math.abs(progress - target) < .004
-		if (!landed) {
+		// when the page is landed the images are in charge and nothing is drawn
+		const state = landed ? null : createState()
+		updateCyber(delta, isStill, state)
+		if (state) {
 			// before the drawing: a new resolution clears the canvas
 			if (followsDrawnFrame && elapsed <= LONGEST_FRAME) measure(elapsed)
 			showPicture(progress < firstProject ? 0 : 1)
-			renderer.draw(createState())
+			renderer.draw({ ...state, cyber: cyber.value, glitch: cyber.glitch })
 		}
 		followsDrawnFrame = !landed && !isStill
 		// after the drawing: the shape and the image of the page change places in the same frame
 		root.dataset.work = landed ? "landed" : progress < firstProject ? "before" : "after"
 		canvas.dataset.progress = progress
 		canvas.dataset.longitude = globe.longitude
+		canvas.dataset.cyber = cyber.value
 		canvas.dataset.resting = isResting
-		// landed and at rest there is nothing to do until the next scroll
-		if (!isStill && !(landed && isResting)) requestDraw()
+		// landed and at rest there is nothing to do until the next scroll, but the look still has to fade out
+		if (!isStill && !(landed && isResting && cyber.value === cyberTarget)) requestDraw()
 	}
 
 	// a slow screen gets fewer pixels
@@ -308,6 +357,12 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 		const hasChanged = next.quality !== speed.state.quality
 		speed.state = next
 		if (hasChanged) resize()
+	}
+
+	function toggleCyber() {
+		cyber.isPressed = !cyber.isPressed
+		myWorld.ariaPressed = cyber.isPressed
+		requestDraw()
 	}
 
 	function requestDraw() {
@@ -331,13 +386,29 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 	})
 	showShape(root, startPlace)
 	measureStops()
+	placeButton()
+	myWorld.ariaPressed = cyber.isPressed
+	myWorld.hidden = false
 	addEventListener("resize", resize, { signal })
 	addEventListener("scroll", requestDraw, { signal, passive: true })
 	addEventListener("pointermove", event => {
 		hasMouse = true
 		mouse.x = event.clientX / canvas.clientWidth * 2 - 1
 		mouse.y = 1 - event.clientY / canvas.clientHeight * 2
+		pointer = event.pointerType === "mouse" ? { x: event.clientX, y: event.clientY } : null
+		// with reduced motion nothing draws by itself
+		requestDraw()
 	}, { signal, passive: true })
+	root.addEventListener("mouseleave", () => {
+		pointer = null
+		requestDraw()
+	}, { signal })
+	// the button, and a tap on the globe itself. A link or button over the globe does only its own job.
+	myWorld.addEventListener("click", () => toggleCyber(), { signal })
+	document.addEventListener("click", event => {
+		if (event.pointerType === "mouse" || event.target.closest("a, button")) return
+		if (circle && isInsideCircle({ x: event.clientX, y: event.clientY }, circle)) toggleCyber()
+	}, { signal })
 	document.addEventListener("themechange", requestDraw, { signal })
 	darkScheme.addEventListener("change", requestDraw, { signal })
 	reducedMotion.addEventListener("change", requestDraw, { signal })
@@ -353,6 +424,8 @@ function start(canvas, { getBands = () => null }, speed, globe, startProgress = 
 		delete canvas.dataset.progress
 		delete canvas.dataset.resting
 		delete canvas.dataset.longitude
+		delete canvas.dataset.cyber
+		myWorld.hidden = true
 		delete root.dataset.work
 		return keepPlace(() => delete root.dataset.shape)
 	}
