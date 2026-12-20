@@ -167,6 +167,22 @@ test.describe("the scroll line", () => {
 	})
 })
 
+// the boxes of all visible text in the page, except inside the elements of the selector
+const getTexts = (page, except) => page.evaluate(except => {
+	const boxes = []
+	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
+	while (walker.nextNode()) {
+		const node = walker.currentNode
+		const parent = node.parentElement
+		if (!node.textContent.trim() || !parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
+		if (parent.closest("script, style, canvas") || (except && parent.closest(except))) continue
+		const range = document.createRange()
+		range.selectNodeContents(node)
+		for (const { left, top, right, bottom } of range.getClientRects()) if (right > left && bottom > top) boxes.push({ left, top, right, bottom, text: node.textContent.trim().slice(0, 30) })
+	}
+	return boxes
+}, except)
+
 // every visible text in the page, at every scroll position of a step of 40% of the screen
 const expectNoTextUnderLine = async page => {
 	const line = await getBox(page, ".scroll-line")
@@ -175,23 +191,32 @@ const expectNoTextUnderLine = async page => {
 	for (let top = 0; top < length; top += height * .4) {
 		await page.evaluate(top => scrollTo({ top, behavior: "instant" }), top)
 		await nextFrames(page)
-		const texts = await page.evaluate(() => {
-			const boxes = []
-			const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
-			while (walker.nextNode()) {
-				const node = walker.currentNode
-				const parent = node.parentElement
-				if (!node.textContent.trim() || !parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
-				if (parent.closest("script, style, canvas")) continue
-				const range = document.createRange()
-				range.selectNodeContents(node)
-				for (const { left, top, right, bottom } of range.getClientRects()) if (right > left && bottom > top) boxes.push({ left, top, right, bottom, text: node.textContent.trim().slice(0, 30) })
-			}
-			return boxes
-		})
-		for (const text of texts) expect(overlaps(text, line), `"${text.text}" at ${top}px`).toBe(false)
+		for (const text of await getTexts(page)) expect(overlaps(text, line), `"${text.text}" at ${top}px`).toBe(false)
 	}
 }
+
+test.describe("My world in a small window", () => {
+	const sizes = [[1440, 400, 1], [820, 500, 1], [390, 500, 1], [390, 844, 2], [1440, 900, 2]]
+	for (const [width, height, zoom] of sizes) {
+		test(`stays in the screen and covers no text at ${width} × ${height}, text at ${zoom * 100}%`, async ({ page }, testInfo) => {
+			test.skip(testInfo.project.name !== "wide", "sets its own sizes")
+			await page.setViewportSize({ width, height })
+			await page.goto("/")
+			await page.addStyleTag({ content: `html { font-size: ${zoom * 100}%; }` })
+			await page.locator("html[data-shape]").waitFor()
+			await page.evaluate(() => document.fonts.ready)
+			await nextFrames(page)
+			const button = page.locator(".my-world")
+			await expect(button).toBeVisible()
+			const box = await getBox(page, ".my-world")
+			expect(box.left).toBeGreaterThanOrEqual(0)
+			expect(box.top).toBeGreaterThanOrEqual(0)
+			expect(box.right).toBeLessThanOrEqual(width)
+			expect(box.bottom).toBeLessThanOrEqual(height)
+			for (const text of await getTexts(page, ".my-world")) expect(overlaps(text, box), `"${text.text}"`).toBe(false)
+		})
+	}
+})
 
 test.describe("the play and theme buttons", () => {
 	const openMusic = async page => {

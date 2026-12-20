@@ -20,7 +20,7 @@ test("shows the button only when JavaScript runs", async ({ browser, baseURL }) 
 	await page.goto(baseURL)
 	test.skip(await page.locator("audio").count() === 0, "this build has no song")
 	await expect(page.locator(".play")).toBeHidden()
-	await expect(page.getByRole("link", { name: /Apple Music/ })).toBeVisible()
+	await expect(page.locator("a[href*='music.apple.com']")).toBeVisible()
 	await context.close()
 })
 

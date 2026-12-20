@@ -95,6 +95,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	const branchButtons = [...document.querySelectorAll(".branch")]
 	const media = [...document.querySelectorAll(".project-media")]
 	const myWorld = document.querySelector(".my-world")
+	const introTexts = [...document.querySelectorAll("#intro :is(h1, p)")]
 	// Cars stays in its place on the screen while the car does its burnout
 	const pinned = document.querySelector(".pinned")
 	const tyreMarks = document.querySelector(".tyre-marks")
@@ -197,14 +198,25 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	// right side lines up with the page padding.
 	function placeButton() {
 		const { x, y, radius } = toCircle(getPose(0))
-		const width = myWorld.offsetWidth
+		const { offsetWidth: width, offsetHeight: height } = myWorld
 		const padding = parseFloat(getComputedStyle(stopElements[0]).paddingRight)
-		const left = narrowScreen.matches ? canvas.clientWidth - padding - width : x + radius * Math.SQRT1_2 + BUTTON_GAP
+		let left = narrowScreen.matches ? canvas.clientWidth - padding - width : x + radius * Math.SQRT1_2 + BUTTON_GAP
 		// the top left corner is the nearest point of the button to the globe: just far enough from the circle
 		const across = Math.max(left - x, 0)
-		const below = Math.sqrt(Math.max((radius + BUTTON_GAP) ** 2 - across ** 2, 0))
+		// and never below the screen: a fixed button there can't be reached
+		let top = Math.min(y + Math.sqrt(Math.max((radius + BUTTON_GAP) ** 2 - across ** 2, 0)), innerHeight - height - BUTTON_GAP)
+		// In a low or narrow window the name and the text of the intro can lie there: then it goes to the right of them,
+		// and when there is no room, above them. Text is never covered, and the globe is the lesser evil.
+		for (const text of introTexts) {
+			// where it is at the top of the page, where the button is meant to be seen
+			const box = text.getBoundingClientRect()
+			const [boxTop, boxBottom] = [box.top + scrollY, box.bottom + scrollY]
+			const isOver = () => top < boxBottom && top + height > boxTop && left < box.right && left + width > box.left
+			if (isOver()) left = Math.min(box.right + BUTTON_GAP, canvas.clientWidth - width - BUTTON_GAP / 2)
+			if (isOver()) top = boxTop - height - BUTTON_GAP
+		}
 		myWorld.style.setProperty("--my-world-left", `${left}px`)
-		myWorld.style.setProperty("--my-world-top", `${y + below}px`)
+		myWorld.style.setProperty("--my-world-top", `${top}px`)
 	}
 
 	function resize() {
@@ -478,6 +490,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		// the box of the canvas can change after the resize of the screen
 		if (canvas.clientWidth !== drawnSize.width || canvas.clientHeight !== drawnSize.height) return resize()
 		followLayout()
+		placeButton()
 		requestDraw()
 	})
 
