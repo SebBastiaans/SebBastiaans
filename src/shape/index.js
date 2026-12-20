@@ -1,6 +1,7 @@
 import { forms } from "./forms.js"
 import { clamp, mix } from "./numbers.js"
 import { createPicture } from "./picture.js"
+import { MEASURED_FRAMES, nextQuality } from "./quality.js"
 import { createRenderer, HALF_HEIGHT } from "./renderer.js"
 import { approach, findProgress, findPart, findSegment, isLanded, REST, splitMix } from "./scroll.js"
 import { getStop, mixStops, stops } from "./stops.js"
@@ -22,9 +23,40 @@ const ARRIVAL = REST + .015
 // only the first start may go to the target of the url, a restart never moves the page
 let isFirstStart = true
 
+// frames longer than this, in milliseconds, are no measure of the speed: the visitor was away or the page was busy
+const LONGEST_FRAME = 100
+
 // Connects the page to the renderer. Returns a function that stops the shape and cleans everything up.
+// When the browser takes the graphics context away, the shape stops and leaves the page complete. When the context
+// comes back, it starts again at the same progress.
 // getBands: loudness of the bass, mids and highs from 0 to 1, or null when no music plays.
-export function startShape(canvas, { getBands = () => null } = {}) {
+export function startShape(canvas, options = {}) {
+	let running = start(canvas, options)
+	let savedProgress = null
+	let savedPlace
+	const listeners = new AbortController()
+	const { signal } = listeners
+	canvas.addEventListener("webglcontextlost", event => {
+		// without this the context never comes back
+		event.preventDefault()
+		savedProgress = running?.getProgress() ?? savedProgress
+		savedPlace = running?.stop() ?? savedPlace
+		running = null
+	}, { signal })
+	canvas.addEventListener("webglcontextrestored", () => {
+		running ||= start(canvas, options, savedProgress, savedPlace)
+	}, { signal })
+	return () => {
+		listeners.abort()
+		running?.stop()
+		running = null
+	}
+}
+
+// Starts one run of the shape: one loop, one renderer, its own listeners.
+// startProgress: the progress to continue from, or null to take the scroll position.
+// startPlace: what stop() returned of an earlier run, to put the page back exactly.
+function start(canvas, { getBands = () => null }, startProgress = null, startPlace) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
@@ -36,7 +68,7 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 	const renderer = tryToCreateRenderer(canvas, narrowScreen.matches)
 	if (!renderer) {
 		canvas.hidden = true
-		return () => {}
+		return { stop: () => startPlace, getProgress: () => startProgress }
 	}
 
 	const passedTexts = stops.map(({ passing }) => passing && [...document.querySelectorAll(passing.text)])
@@ -47,7 +79,11 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 	let frame = 0
 	let lastFrame = 0
 	// null: the next frame takes the scroll position directly, without playing the forms before it
-	let progress = null
+	let progress = startProgress
+	let quality = 1
+	let frameTimes = []
+	// the previous frame was drawn too, so the time between the two is the time of a frame
+	let followsDrawnFrame = false
 	let time = 0
 	let wind = 0
 	let presence = 0
@@ -63,7 +99,7 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 	}
 
 	function resize() {
-		renderer.resize(Math.min(devicePixelRatio, narrowScreen.matches ? 1.75 : 2))
+		renderer.resize(Math.min(devicePixelRatio, narrowScreen.matches ? 1.75 : 2) * quality)
 		halfWidth = HALF_HEIGHT * canvas.clientWidth / canvas.clientHeight
 		measureStops()
 		requestDraw()
@@ -214,6 +250,7 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 
 	function draw(now) {
 		frame = 0
+		const elapsed = now - lastFrame
 		const delta = Math.min((now - lastFrame) / 1000, .05)
 		lastFrame = now
 		const isStill = reducedMotion.matches
@@ -226,13 +263,26 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		if (!landed) {
 			showPicture(progress < firstProject ? 0 : 1)
 			renderer.draw(createState())
+			if (followsDrawnFrame && elapsed <= LONGEST_FRAME) measure(elapsed)
 		}
+		followsDrawnFrame = !landed && !isStill
 		// after the drawing: the shape and the image of the page change places in the same frame
 		root.dataset.work = landed ? "landed" : progress < firstProject ? "before" : "after"
 		canvas.dataset.progress = progress
 		canvas.dataset.resting = isResting
 		// landed and at rest there is nothing to do until the next scroll
 		if (!isStill && !(landed && isResting)) requestDraw()
+	}
+
+	// a slow screen gets fewer pixels, and never more again
+	function measure(elapsed) {
+		frameTimes.push(elapsed)
+		if (frameTimes.length < MEASURED_FRAMES) return
+		const next = nextQuality(quality, frameTimes)
+		frameTimes = []
+		if (next === quality) return
+		quality = next
+		resize()
 	}
 
 	function requestDraw() {
@@ -247,7 +297,7 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 	})
 
 	resize()
-	showShape(root)
+	showShape(root, startPlace)
 	measureStops()
 	addEventListener("resize", resize, { signal })
 	addEventListener("scroll", requestDraw, { signal, passive: true })
@@ -261,7 +311,7 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 	reducedMotion.addEventListener("change", requestDraw, { signal })
 	bodySize.observe(document.body)
 
-	return () => {
+	function stop() {
 		cancelAnimationFrame(frame)
 		listeners.abort()
 		bodySize.disconnect()
@@ -270,8 +320,10 @@ export function startShape(canvas, { getBands = () => null } = {}) {
 		delete canvas.dataset.progress
 		delete canvas.dataset.resting
 		delete root.dataset.work
-		keepPlace(() => delete root.dataset.shape)
+		return keepPlace(() => delete root.dataset.shape)
 	}
+
+	return { stop, getProgress: () => progress }
 }
 
 // the browser draws an image on whole pixels of the screen, so the shape has to do the same to fit exactly
@@ -292,13 +344,13 @@ function tryToCreateRenderer(canvas, isNarrow) {
 }
 
 // Makes room for the shape between the sections
-function showShape(root) {
+function showShape(root, place) {
 	const target = isFirstStart && document.getElementById(location.hash.slice(1))
 	// after a reload the browser goes back to where the visitor was, not to the target
 	const isReload = performance.getEntriesByType("navigation")[0]?.type !== "navigate"
 	const goesToTarget = target && !isReload && !hasLeft(target)
 	isFirstStart = false
-	keepPlace(() => root.dataset.shape = "running")
+	keepPlace(() => root.dataset.shape = "running", place)
 	if (goesToTarget) target.scrollIntoView({ behavior: "instant" })
 }
 
@@ -310,14 +362,22 @@ function hasLeft(target) {
 	return Math.abs(scrollY - Math.min(scrollY + target.getBoundingClientRect().top, end)) >= 2
 }
 
-// Runs a change of the layout, while the text the visitor is looking at stays in its place
-function keepPlace(change) {
+// Runs a change of the layout, while the text the visitor is looking at stays in its place.
+// Returns that text and where it was. Given back as `earlier` when the layout changes back, the same text is used when the
+// visitor hasn't scrolled in the meantime: then the page ends up exactly where it was.
+function keepPlace(change, earlier) {
+	const isEarlierValid = earlier?.text.isConnected && Math.abs(earlier.text.getBoundingClientRect().top - earlier.top) < 1
+	const place = isEarlierValid ? earlier : findPlace()
+	const isAtTop = scrollY === 0
+	change()
+	if (place.text && !isAtTop) scrollBy({ top: place.text.getBoundingClientRect().top - place.top, behavior: "instant" })
+	return place
+}
+
+function findPlace() {
 	const sections = [...document.querySelectorAll("section")]
 	const section = sections.findLast(item => item.getBoundingClientRect().top <= innerHeight / 2)
 	// the first text and not the section itself, which gets space above its text
 	const text = section?.firstElementChild
-	const isAtTop = scrollY === 0
-	const oldTop = text?.getBoundingClientRect().top
-	change()
-	if (text && !isAtTop) scrollBy({ top: text.getBoundingClientRect().top - oldTop, behavior: "instant" })
+	return { text, top: text?.getBoundingClientRect().top }
 }

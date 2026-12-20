@@ -179,3 +179,25 @@ for (const [name, script] of [
 		expect(errors).toEqual([])
 	})
 }
+
+test("keeps playing when the browser takes the graphics context and gives it back", async ({ page }) => {
+	const errors = collectErrors(page)
+	const { audio, button } = await openPage(page)
+	await goTo(page, "music")
+	await button.click()
+	await expect(button).toHaveText("Pause")
+	await page.evaluate(() => new Promise(resolve => {
+		const canvas = document.querySelector(".shape")
+		canvas.addEventListener("webglcontextlost", resolve, { once: true })
+		window.contextLoser = canvas.getContext("webgl2").getExtension("WEBGL_lose_context")
+		window.contextLoser.loseContext()
+	}))
+	await expect(page.locator(".shape")).toBeHidden()
+	const time = await audio.evaluate(item => item.currentTime)
+	await expect.poll(() => audio.evaluate(item => item.currentTime)).toBeGreaterThan(time)
+	await page.evaluate(() => window.contextLoser.restoreContext())
+	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
+	await expect(button).toHaveText("Pause")
+	expect(await audio.evaluate(item => item.paused)).toBe(false)
+	expect(errors).toEqual([])
+})

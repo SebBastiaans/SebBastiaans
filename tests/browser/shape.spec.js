@@ -172,3 +172,157 @@ for (const [name, uniform] of [["shape", "uSweep"], ["shadow", "uStrength"]]) {
 		expect(await page.evaluate(() => window.programs.size)).toBe(0)
 	})
 }
+
+// counts the draw calls, to see when the shape draws and how often
+const countDraws = page => page.addInitScript(() => {
+	window.draws = 0
+	const { drawElements } = WebGL2RenderingContext.prototype
+	WebGL2RenderingContext.prototype.drawElements = function (...parameters) {
+		window.draws++
+		return drawElements.apply(this, parameters)
+	}
+})
+
+// the number of draw calls in a number of frames
+const drawsInFrames = (page, frames) => page.evaluate(async frames => {
+	const before = window.draws
+	for (let count = 0; count < frames; count++) await new Promise(requestAnimationFrame)
+	return window.draws - before
+}, frames)
+
+const loseContext = async page => {
+	await page.evaluate(() => new Promise(resolve => {
+		const canvas = document.querySelector(".shape")
+		canvas.addEventListener("webglcontextlost", () => resolve(), { once: true })
+		// kept: a lost context can't be asked for again
+		window.contextLoser ??= canvas.getContext("webgl2").getExtension("WEBGL_lose_context")
+		window.contextLoser.loseContext()
+	}))
+	await expectPageWithoutShape(page)
+	await expect(page.locator("html")).not.toHaveAttribute("data-work")
+}
+
+const restoreContext = async page => {
+	await page.evaluate(() => window.contextLoser.restoreContext())
+	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
+	// not visible when it has landed on a project, then the image of the page is
+	await expect(page.locator(".shape")).toHaveJSProperty("hidden", false)
+}
+
+for (const [url, name] of [["/", "cars"], ["/#music", "work-first"], ["/", "work-last"]]) {
+	test(`recovers from a lost context at ${name} on ${url}`, async ({ page }) => {
+		const errors = collectErrors(page)
+		await countDraws(page)
+		await page.goto(url)
+		await page.locator("html[data-shape]").waitFor()
+		await goTo(page, name)
+		const expected = names.indexOf(name)
+		const top = await page.evaluate(() => scrollY)
+		for (let round = 0; round < 3; round++) {
+			await loseContext(page)
+			// nothing draws and nothing moves while it is gone
+			const draws = await drawsInFrames(page, 5)
+			expect(draws).toBe(0)
+			await restoreContext(page)
+			await page.waitForFunction(expected => {
+				const { resting, progress } = document.querySelector(".shape").dataset
+				return resting === "true" && Math.abs(progress - expected) < .006
+			}, expected)
+			expect(Math.abs(await page.evaluate(() => scrollY) - top)).toBeLessThan(2)
+			await expect(page).toHaveURL(new RegExp(url === "/" ? "/$" : url + "$"))
+		}
+		expect(errors).toEqual([])
+	})
+}
+
+test("has one loop and one set of listeners after losing and restoring the context repeatedly", async ({ page }) => {
+	await countDraws(page)
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	// the shape isn't landed at the intro, so it draws every frame: a shadow and a shape
+	const single = await drawsInFrames(page, 30)
+	expect(single).toBeLessThanOrEqual(2 * 31)
+	for (let round = 0; round < 4; round++) {
+		await loseContext(page)
+		await restoreContext(page)
+	}
+	expect(await drawsInFrames(page, 30)).toBeLessThanOrEqual(2 * 31)
+	// one scroll event gives one more frame, not one more per old listener
+	await page.evaluate(() => scrollTo({ top: 3, behavior: "instant" }))
+	expect(await drawsInFrames(page, 2)).toBeLessThanOrEqual(2 * 3)
+})
+
+// the run of the shape without the page that starts it by itself, to test its cleanup function
+const buildShapeModule = async () => {
+	const { build } = await import("vite")
+	const [{ output }] = await build({
+		configFile: false, logLevel: "silent",
+		build: { write: false, minify: false, lib: { entry: "src/shape/index.js", name: "shapeModule", formats: ["iife"] } }
+	})
+	return output[0].code
+}
+
+test("draws nothing after the cleanup function has run", async ({ page }) => {
+	const code = await buildShapeModule()
+	await countDraws(page)
+	// without the script of the page, so this test is the only one that starts the shape
+	await page.route("**/_astro/*.js", route => route.abort())
+	await page.goto("/")
+	await page.addScriptTag({ content: code })
+	const canvas = page.locator(".shape")
+	await page.evaluate(() => window.stopShape = shapeModule.startShape(document.querySelector(".shape")))
+	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
+	await page.waitForFunction(() => window.draws > 0)
+	await page.evaluate(() => window.stopShape())
+	await expect(canvas).toBeHidden()
+	await expect(page.locator("html")).not.toHaveAttribute("data-shape")
+	const draws = await page.evaluate(() => window.draws)
+	await page.evaluate(() => scrollTo({ top: 400, behavior: "instant" }))
+	await page.setViewportSize({ width: 900, height: 700 })
+	await page.mouse.move(200, 200)
+	await page.emulateMedia({ colorScheme: "dark" })
+	await drawsInFrames(page, 10)
+	expect(await page.evaluate(() => window.draws)).toBe(draws)
+	// a lost context doesn't bring it back either
+	await page.evaluate(() => {
+		const gl = document.createElement("canvas").getContext("webgl2")
+		gl.getExtension("WEBGL_lose_context").loseContext()
+	})
+	await drawsInFrames(page, 3)
+	expect(await page.evaluate(() => window.draws)).toBe(draws)
+})
+
+// lets every frame look like it took this many milliseconds to the shape
+const fakeFrameTime = (page, milliseconds) => page.addInitScript(milliseconds => {
+	let now = 0
+	const { requestAnimationFrame } = window
+	window.requestAnimationFrame = callback => requestAnimationFrame(() => callback(now += milliseconds))
+}, milliseconds)
+
+const getResolution = page => page.evaluate(() => document.querySelector(".shape").width / document.querySelector(".shape").clientWidth)
+
+test("lowers the resolution one step for every 60 slow frames, down to half", async ({ page }) => {
+	await fakeFrameTime(page, 30)
+	// every resolution the canvas has had
+	await page.addInitScript(() => {
+		window.resolutions = []
+		new MutationObserver(records => {
+			for (const { target } of records) window.resolutions.push(Math.round(target.width / target.clientWidth * 100) / 100)
+		}).observe(document, { subtree: true, attributes: true, attributeFilter: ["width"] })
+	})
+	await page.goto("/")
+	await expect.poll(() => getResolution(page)).toBe(.5)
+	await drawsInFrames(page, 150)
+	expect(await getResolution(page)).toBe(.5)
+	expect(await page.evaluate(() => [...new Set(window.resolutions)])).toEqual([1, .75, .5])
+})
+
+test("keeps the resolution when frames are fast, or too long to tell", async ({ page }) => {
+	for (const milliseconds of [10, 150]) {
+		await fakeFrameTime(page, milliseconds)
+		await page.goto("/")
+		await page.locator("html[data-shape]").waitFor()
+		await drawsInFrames(page, 150)
+		expect(await getResolution(page), `${milliseconds} ms`).toBe(1)
+	}
+})
