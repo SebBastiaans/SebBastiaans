@@ -25,6 +25,7 @@ const detailsId = `project-${slug}`
 		hidden
 	>{shortTitle}</button>
 	<div class="project-details" id={detailsId}>
+		<!-- decoding: the image has to be there in the frame in which it takes over from the shape -->
 		<div class="project-media" style={`--ratio: ${picture.width / picture.height}`}>
 			<Picture
 				src={picture}
@@ -33,6 +34,7 @@ const detailsId = `project-${slug}`
 				widths={[640, 1080, 1600, 2400]}
 				sizes="(min-width: 75rem) 70rem, 100vw"
 				loading="lazy"
+				decoding="sync"
 			/>
 			{
 				// lies on top of the image, which stays visible without JavaScript and while the video loads

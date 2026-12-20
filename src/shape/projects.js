@@ -4,7 +4,7 @@ const DOUBLE_TAP = { time: 500, distance: 40 }
 // The projects in the Work section while the shape runs: a button at every branch, and one project at a time that is
 // shown in the place of the blob. Without the shape they are a plain list, without buttons.
 // onChange runs after a project is opened or closed, not after reset(). The listeners stop with the signal, reset() brings
-// back the list. play() is for when the project is in its place, rewind() for when the blob is back.
+// back the list. play() is for every frame in which the project is in its place, rewind() for when the blob is back.
 export function createProjects({ signal, onChange }) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -31,6 +31,7 @@ export function createProjects({ signal, onChange }) {
 		const video = projects[open]?.video
 		if (!video) return
 		if (reducedMotion.matches) return video.pause()
+		if (!video.paused) return
 		// play() fails when the browser blocks autoplay, then the image underneath just stays visible
 		video.play().catch(() => {})
 	}

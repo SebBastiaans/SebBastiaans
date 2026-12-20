@@ -277,6 +277,8 @@ for (const [index, { title }] of projects.entries()) {
 		else expect(text.x).toBeGreaterThanOrEqual(media.x + media.width)
 		expect(close.x).toBeGreaterThanOrEqual(text.x + text.width)
 		// on top of the other projects in the same place, so the links can be used
+		// open first: a click that comes too early makes Playwright scroll, and that closes the project
+		await expectOpen(page, index)
 		await getDetails(page, index).getByRole("link").first().click({ trial: true })
 	})
 }
@@ -613,6 +615,147 @@ for (const [index, { title }] of projects.entries()) {
 	})
 }
 
+// in real time: the browser may need a moment to show an image that was invisible until the landing
+for (const [index, { title }] of projects.entries()) {
+	test(`shows no empty place at the first landing on ${title}`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme: "light" })
+		await page.route("**/*.mp4", route => route.abort())
+		await openWork(page)
+		const image = getMedia(page, index).locator("img")
+		await expect.poll(() => image.evaluate(item => item.complete && item.naturalWidth)).toBeGreaterThan(0)
+		const session = await page.context().newCDPSession(page)
+		const frames = []
+		session.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
+			frames.push({ data, time: metadata.timestamp })
+			// the page can be closed already
+			session.send("Page.screencastFrameAck", { sessionId }).catch(() => {})
+		})
+		await session.send("Page.startScreencast", { format: "png", everyNthFrame: 1 })
+		const landing = await page.evaluate(async index => {
+			const { dataset } = document.documentElement
+			const nextFrame = () => new Promise(requestAnimationFrame)
+			document.querySelectorAll(".branch")[index].click()
+			while (!("landed" in dataset)) await nextFrame()
+			const time = (performance.timeOrigin + performance.now()) / 1000
+			for (let count = 0; count < 20; count++) await nextFrame()
+			return time
+		}, index)
+		await session.send("Page.stopScreencast")
+		// in seconds: from a few frames before the landing
+		const around = frames.filter(({ time }) => time > landing - .06)
+		expect(around.some(({ time }) => time >= landing - .01)).toBe(true)
+		const box = await getMedia(page, index).boundingBox()
+		for (const { data, time } of around) {
+			const picture = sharp(Buffer.from(data, "base64"))
+			const ratio = (await picture.metadata()).width / page.viewportSize().width
+			const [left, top, width, height] = [box.x + 3, box.y + 3, box.width - 6, box.height - 6].map(value => Math.round(value * ratio))
+			const pixels = await picture.extract({ left, top, width, height }).removeAlpha().raw().toBuffer()
+			let empty = 0
+			// the color of .project-media, #dcdeda
+			for (let pixel = 0; pixel < pixels.length; pixel += 3) {
+				if (pixels[pixel] === 0xdc && pixels[pixel + 1] === 0xde && pixels[pixel + 2] === 0xda) empty++
+			}
+			expect(empty / (width * height), `${Math.round((time - landing) * 1000)} ms after the landing`).toBeLessThan(.5)
+		}
+	})
+}
+
+test("plays the video when a project closes and opens again before the next frame", async ({ page }) => {
+	await openWork(page)
+	const video = getMedia(page, 2).locator("video")
+	await getButton(page, 2).click()
+	await expect.poll(() => isPlaying(video)).toBe(true)
+	await page.evaluate(() => {
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+		document.querySelectorAll(".branch")[2].click()
+	})
+	await expectOpen(page, 2)
+	await expect.poll(() => isPlaying(video)).toBe(true)
+})
+
+test("shows the text of a second project when its own branch has opened", async ({ page }) => {
+	await openWork(page)
+	await getButton(page, 0).click()
+	await expectOpen(page, 0)
+	const frames = await page.evaluate(async () => {
+		const { dataset } = document.querySelector(".shape")
+		const text = document.querySelectorAll(".project-text")[3]
+		document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+		document.querySelectorAll(".branch")[3].click()
+		const frames = []
+		do {
+			await new Promise(requestAnimationFrame)
+			await new Promise(resolve => setTimeout(resolve))
+			frames.push({ amount: Number(dataset.open), opacity: Number(getComputedStyle(text).opacity) })
+		} while (frames.at(-1).opacity < 1)
+		return frames
+	})
+	// the first project closes until here, then the second one opens
+	const lowest = frames.reduce((best, { amount }, index) => amount < frames[best].amount ? index : best, 0)
+	expect(lowest).toBeGreaterThan(5)
+	const firstVisible = frames.findIndex(({ opacity }) => opacity > 0)
+	expect(firstVisible).toBeGreaterThan(lowest)
+	expect(frames[firstVisible].amount).toBeGreaterThan(.4)
+})
+
+test("nothing invisible can be clicked while a project opens or closes, but it can have the focus", async ({ page }) => {
+	await openWork(page)
+	// the state of some elements in every frame after an action, until they are completely visible
+	const record = (action, selector) => page.evaluate(async ([action, selector]) => {
+		if (action === "open") document.querySelectorAll(".branch")[0].click()
+		else document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
+		const items = [...document.querySelectorAll(selector)]
+		const canFocus = items.every(item => {
+			item.focus({ preventScroll: true })
+			return document.activeElement === item
+		})
+		const getOpacity = item => Number(getComputedStyle(item.closest(".project-text") ?? item).opacity)
+		const frames = []
+		do {
+			await new Promise(requestAnimationFrame)
+			frames.push(items.map(item => ({ opacity: getOpacity(item), isClickable: getComputedStyle(item).pointerEvents !== "none" })))
+		} while (frames.at(-1).some(({ opacity }) => opacity < 1))
+		return { canFocus, frames }
+	}, [action, selector])
+	for (const [action, selector] of [
+		["open", ".project:first-child :is(.project-links a, .project-close)"], ["close", ".branch"]
+	]) {
+		const { canFocus, frames } = await record(action, selector)
+		expect(canFocus).toBe(true)
+		// in the frame in which the fade starts it is still 0
+		const early = frames.filter(items => items.some(({ opacity, isClickable }) => opacity === 0 && isClickable))
+		expect(early.length, action).toBeLessThanOrEqual(1)
+		expect(frames.at(-1).every(({ isClickable }) => isClickable)).toBe(true)
+	}
+})
+
+test("opens and closes at once when reduced motion is switched on halfway", async ({ page }) => {
+	await controlFrames(page)
+	await openWork(page)
+	await hold(page)
+	await getButton(page, 2).evaluate(button => button.click())
+	for (let count = 0; count < 15; count++) await step(page)
+	expect(await isLanded(page)).toBe(false)
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await step(page)
+	await expectOpen(page, 2)
+	expect(await getDetails(page, 2).locator(".project-text").evaluate(text => getComputedStyle(text).opacity)).toBe("1")
+	await expect(getMedia(page, 2).locator("video")).toBeHidden()
+	expect(await allPaused(page)).toBe(true)
+
+	await page.emulateMedia({ reducedMotion: "no-preference" })
+	await step(page)
+	await page.keyboard.press("Escape")
+	for (let count = 0; count < 8; count++) await step(page)
+	expect(Number(await page.locator(".shape").getAttribute("data-open"))).toBeGreaterThan(.3)
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await step(page)
+	await expect(page.locator(".shape")).toHaveAttribute("data-open", "0")
+	expect(await getButton(page, 2).evaluate(button => getComputedStyle(button).opacity)).toBe("1")
+	await expectClosed(page)
+	expect(await allPaused(page)).toBe(true)
+})
+
 test("takes over the frame of the video, and starts again after that", async ({ page }) => {
 	await recordUniforms(page)
 	await controlFrames(page)
@@ -854,7 +997,6 @@ test("shows all four projects on paper, closed or open", async ({ page }) => {
 	}
 })
 
-// what has the focus when the context is lost, and what has it after that and after the restore
 test("is the plain list after a lost context with a project halfway open", async ({ page }) => {
 	await controlFrames(page)
 	await openWork(page)
@@ -876,6 +1018,7 @@ test("is the plain list after a lost context with a project halfway open", async
 	await expectOpen(page, 1)
 })
 
+// what has the focus when the context is lost, and what has it after that and after the restore
 for (const [place, getFocused] of [["title", getTitle], ["close button", getClose]]) {
 	test(`is the plain list after a lost context with a project open and the focus on the ${place}`, async ({ page }) => {
 		const errors = collectErrors(page)

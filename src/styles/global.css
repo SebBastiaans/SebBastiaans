@@ -175,15 +175,40 @@ html[data-shape="running"] section + section {
 		opacity: 0;
 	}
 
-	/* the text comes when the shape has left its place, and so do the names when a project closes. Leaving is at once */
+	/* the text comes when the shape has left its place, and so do the names when a project closes. Leaving is at once.
+	   Until the fade starts they can have the focus, but a click on something invisible does nothing */
 	@media (prefers-reduced-motion: no-preference) {
 		html[data-shape="running"] .branch[aria-expanded="true"] + .project-details :is(.project-text, .project-close) {
 			transition: opacity 0.3s 0.45s;
+			animation: ignore-pointer 0.45s;
 		}
 
 		html[data-shape="running"]:not([data-project]) .branch {
 			transition: opacity 0.2s 0.35s;
+			animation: ignore-pointer 0.35s;
 		}
+
+		/* the shape isn't on its way to this project yet, so the wait starts after this */
+		html[data-shape="running"][data-waiting] .branch[aria-expanded="true"] + .project-details :is(.project-text, .project-close) {
+			opacity: 0;
+			pointer-events: none;
+			transition: none;
+			animation: none;
+		}
+	}
+
+	/* also stops a fade that is busy when the setting changes */
+	@media (prefers-reduced-motion: reduce) {
+		html[data-shape="running"] :is(.branch, .project-text, .project-close) {
+			transition-property: none;
+		}
+	}
+}
+
+@keyframes ignore-pointer {
+	from,
+	to {
+		pointer-events: none;
 	}
 }
 

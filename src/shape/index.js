@@ -274,7 +274,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		if (isTakingOver) return true
 		if (opening.amount > 0 && next.amount === 0) projects.rewind()
 		opening = next
-		if (isLanded && !wasLanded) projects.play()
+		// also when it was landed already: a project can close and open again between two frames
+		if (isLanded) projects.play()
 		return false
 	}
 
@@ -357,6 +358,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		// after the drawing: the shape and the image of the page change places in the same frame
 		root.toggleAttribute("data-landed", isLanded)
 		root.toggleAttribute("data-opening", !isLanded && projects.getOpen() !== null)
+		// the shape is still busy with another project or on its way to Work
+		root.toggleAttribute("data-waiting", projects.getOpen() !== null && opening.index !== projects.getOpen())
 		canvas.dataset.open = opening.amount
 		canvas.dataset.progress = progress
 		canvas.dataset.longitude = globe.longitude
@@ -463,6 +466,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		delete canvas.dataset.open
 		delete root.dataset.landed
 		delete root.dataset.opening
+		delete root.dataset.waiting
 		myWorld.hidden = true
 		return keepPlace(() => {
 			delete root.dataset.shape
