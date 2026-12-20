@@ -273,6 +273,18 @@ test("draws nothing after the cleanup function has run", async ({ page }) => {
 	await page.evaluate(() => window.stopShape = shapeModule.startShape(document.querySelector(".shape")))
 	await expect(page.locator("html")).toHaveAttribute("data-shape", "running")
 	await page.waitForFunction(() => window.draws > 0)
+	// asked before the cleanup: a lost context can't be asked for again
+	const loseAndRestore = () => new Promise(resolve => {
+		const canvas = document.querySelector(".shape")
+		canvas.addEventListener("webglcontextlost", event => {
+			// as the shape does, or the context never comes back
+			event.preventDefault()
+			setTimeout(() => window.contextLoser.restoreContext())
+		}, { once: true })
+		canvas.addEventListener("webglcontextrestored", resolve, { once: true })
+		window.contextLoser.loseContext()
+	})
+	await page.evaluate(() => window.contextLoser = document.querySelector(".shape").getContext("webgl2").getExtension("WEBGL_lose_context"))
 	await page.evaluate(() => window.stopShape())
 	await expect(canvas).toBeHidden()
 	await expect(page.locator("html")).not.toHaveAttribute("data-shape")
@@ -283,46 +295,180 @@ test("draws nothing after the cleanup function has run", async ({ page }) => {
 	await page.emulateMedia({ colorScheme: "dark" })
 	await drawsInFrames(page, 10)
 	expect(await page.evaluate(() => window.draws)).toBe(draws)
-	// a lost context doesn't bring it back either
-	await page.evaluate(() => {
-		const gl = document.createElement("canvas").getContext("webgl2")
-		gl.getExtension("WEBGL_lose_context").loseContext()
-	})
-	await drawsInFrames(page, 3)
+	// the context of the shape itself, lost and given back, doesn't bring it back either
+	await page.evaluate(loseAndRestore)
+	await drawsInFrames(page, 5)
 	expect(await page.evaluate(() => window.draws)).toBe(draws)
+	await expectPageWithoutShape(page)
 })
 
-// lets every frame look like it took this many milliseconds to the shape
-const fakeFrameTime = (page, milliseconds) => page.addInitScript(milliseconds => {
+test("draws nothing when the cleanup function runs while the context is lost", async ({ page }) => {
+	const code = await buildShapeModule()
+	await countDraws(page)
+	await page.route("**/_astro/*.js", route => route.abort())
+	await page.goto("/")
+	await page.addScriptTag({ content: code })
+	await page.evaluate(() => window.stopShape = shapeModule.startShape(document.querySelector(".shape")))
+	await page.waitForFunction(() => window.draws > 0)
+	await page.evaluate(() => new Promise(resolve => {
+		const canvas = document.querySelector(".shape")
+		canvas.addEventListener("webglcontextlost", resolve, { once: true })
+		window.contextLoser = canvas.getContext("webgl2").getExtension("WEBGL_lose_context")
+		window.contextLoser.loseContext()
+	}))
+	await page.evaluate(() => window.stopShape())
+	const draws = await page.evaluate(() => window.draws)
+	await page.evaluate(() => new Promise(resolve => {
+		document.querySelector(".shape").addEventListener("webglcontextrestored", resolve, { once: true })
+		window.contextLoser.restoreContext()
+	}))
+	await drawsInFrames(page, 5)
+	expect(await page.evaluate(() => window.draws)).toBe(draws)
+	await expectPageWithoutShape(page)
+})
+
+// Lets every frame look like it took this many milliseconds to the shape, or at every resolution another number.
+// Also keeps the frames, and in which frame the canvas got a new resolution and in which something was drawn.
+const fakeFrameTime = (page, milliseconds) => page.addInitScript(table => {
 	let now = 0
+	window.tick = 0
+	window.resizeTicks = []
+	window.drawTicks = new Set()
+	let isInFrame = false
+	const { viewport, drawElements } = WebGL2RenderingContext.prototype
+	WebGL2RenderingContext.prototype.viewport = function (...parameters) {
+		if (isInFrame) window.resizeTicks.push(window.tick)
+		return viewport.apply(this, parameters)
+	}
+	WebGL2RenderingContext.prototype.drawElements = function (...parameters) {
+		window.drawTicks.add(window.tick)
+		return drawElements.apply(this, parameters)
+	}
 	const { requestAnimationFrame } = window
-	window.requestAnimationFrame = callback => requestAnimationFrame(() => callback(now += milliseconds))
-}, milliseconds)
+	let lastRealTime
+	window.requestAnimationFrame = callback => requestAnimationFrame(realTime => {
+		// all callbacks of one frame get the same time, also the ones of the test itself
+		if (realTime !== lastRealTime) {
+			const canvas = document.querySelector(".shape")
+			const resolution = canvas?.width ? Math.round(canvas.width / canvas.clientWidth * 100) / 100 : 1
+			now += table[resolution] ?? table[1]
+			window.tick++
+			lastRealTime = realTime
+		}
+		isInFrame = true
+		try {
+			callback(now)
+		} finally {
+			isInFrame = false
+		}
+	})
+}, typeof milliseconds === "number" ? { 1: milliseconds, .75: milliseconds, .5: milliseconds } : milliseconds)
+
+// every resolution the canvas gets, one after the other
+const recordResolutions = page => page.addInitScript(() => {
+	window.resolutions = []
+	new MutationObserver(records => {
+		for (const { target } of records) {
+			const resolution = Math.round(target.width / target.clientWidth * 100) / 100
+			if (resolution !== window.resolutions.at(-1)) window.resolutions.push(resolution)
+		}
+	}).observe(document, { subtree: true, attributes: true, attributeFilter: ["width"] })
+})
 
 const getResolution = page => page.evaluate(() => document.querySelector(".shape").width / document.querySelector(".shape").clientWidth)
+const getResolutions = page => page.evaluate(() => window.resolutions)
 
-test("lowers the resolution one step for every 60 slow frames, down to half", async ({ page }) => {
-	await fakeFrameTime(page, 30)
-	// every resolution the canvas has had
-	await page.addInitScript(() => {
-		window.resolutions = []
-		new MutationObserver(records => {
-			for (const { target } of records) window.resolutions.push(Math.round(target.width / target.clientWidth * 100) / 100)
-		}).observe(document, { subtree: true, attributes: true, attributeFilter: ["width"] })
-	})
+// a screen that gets faster with fewer pixels
+const GAINS = { 1: 60, .75: 45, .5: 30 }
+
+test("lowers the resolution one step for every 60 slow frames, down to half, without an empty frame", async ({ page }) => {
+	await fakeFrameTime(page, GAINS)
+	await recordResolutions(page)
 	await page.goto("/")
 	await expect.poll(() => getResolution(page)).toBe(.5)
 	await drawsInFrames(page, 150)
 	expect(await getResolution(page)).toBe(.5)
-	expect(await page.evaluate(() => [...new Set(window.resolutions)])).toEqual([1, .75, .5])
+	expect(await getResolutions(page)).toEqual([1, .75, .5])
+	// the new resolution is drawn in the same frame
+	const { resizeTicks, drawTicks } = await page.evaluate(() => ({ resizeTicks: window.resizeTicks, drawTicks: [...window.drawTicks] }))
+	expect(resizeTicks.length).toBeGreaterThanOrEqual(2)
+	for (const tick of resizeTicks) expect(drawTicks, `frame ${tick}`).toContain(tick)
 })
 
-test("keeps the resolution when frames are fast, or too long to tell", async ({ page }) => {
-	for (const milliseconds of [10, 150]) {
+test("undoes a step down that doesn't make the frames faster, for the rest of the visit", async ({ page }) => {
+	// a screen of 30 Hz is 30 ms at every resolution
+	await fakeFrameTime(page, 30)
+	await recordResolutions(page)
+	await page.goto("/")
+	await expect.poll(() => getResolutions(page)).toEqual([1, .75, 1])
+	await drawsInFrames(page, 250)
+	expect(await getResolutions(page)).toEqual([1, .75, 1])
+	expect(await getResolution(page)).toBe(1)
+})
+
+for (const milliseconds of [10, 150]) {
+	test(`keeps the resolution when frames take ${milliseconds} ms`, async ({ page }) => {
 		await fakeFrameTime(page, milliseconds)
 		await page.goto("/")
 		await page.locator("html[data-shape]").waitFor()
 		await drawsInFrames(page, 150)
-		expect(await getResolution(page), `${milliseconds} ms`).toBe(1)
-	}
+		expect(await getResolution(page)).toBe(1)
+	})
+}
+
+test("keeps the lowered resolution when the context is lost and restored", async ({ page }) => {
+	await fakeFrameTime(page, GAINS)
+	await recordResolutions(page)
+	await page.goto("/")
+	await expect.poll(() => getResolution(page)).toBe(.5)
+	await loseContext(page)
+	await restoreContext(page)
+	await drawsInFrames(page, 150)
+	expect(await getResolutions(page)).toEqual([1, .75, .5])
+	expect(await getResolution(page)).toBe(.5)
+})
+
+// just below the top, in the middle, at Contact and at the very bottom
+for (const place of ["below the top", "at Contact", "at the bottom"]) {
+	test(`puts the page back exactly ${place} after the context was lost and restored`, async ({ page }) => {
+		await page.goto("/")
+		await page.locator("html[data-shape]").waitFor()
+		if (place === "at Contact") await goTo(page, "contact")
+		else await page.evaluate(place => {
+			scrollTo({ top: place === "at the bottom" ? document.documentElement.scrollHeight : 300, behavior: "instant" })
+		}, place)
+		await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+		const top = await page.evaluate(() => scrollY)
+		await loseContext(page)
+		await restoreContext(page)
+		await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+		expect(Math.abs(await page.evaluate(() => scrollY) - top)).toBeLessThan(1)
+		// and a second time
+		await loseContext(page)
+		await restoreContext(page)
+		expect(Math.abs(await page.evaluate(() => scrollY) - top)).toBeLessThan(1)
+	})
+}
+
+test("starts at the place the page is at when the visitor scrolled while the shape was gone", async ({ page }) => {
+	await page.addInitScript(() => {
+		window.progresses = []
+		new MutationObserver(records => {
+			for (const { target } of records) window.progresses.push(Number(target.dataset.progress))
+		}).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-progress"] })
+	})
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+	await loseContext(page)
+	await page.evaluate(() => {
+		const box = document.querySelector("#contact").getBoundingClientRect()
+		scrollTo({ top: scrollY + box.top + box.height / 2 - innerHeight / 2, behavior: "instant" })
+		window.progresses = []
+	})
+	await restoreContext(page)
+	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+	// no form between the intro and Contact is played
+	const progresses = await page.evaluate(() => window.progresses)
+	expect(Math.min(...progresses)).toBeGreaterThan(7.5)
 })

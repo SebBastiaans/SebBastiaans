@@ -1,7 +1,7 @@
 import { forms } from "./forms.js"
 import { clamp, mix } from "./numbers.js"
 import { createPicture } from "./picture.js"
-import { MEASURED_FRAMES, nextQuality } from "./quality.js"
+import { MEASURED_FRAMES, nextQuality, startQuality } from "./quality.js"
 import { createRenderer, HALF_HEIGHT } from "./renderer.js"
 import { approach, findProgress, findPart, findSegment, isLanded, REST, splitMix } from "./scroll.js"
 import { getStop, mixStops, stops } from "./stops.js"
@@ -28,10 +28,12 @@ const LONGEST_FRAME = 100
 
 // Connects the page to the renderer. Returns a function that stops the shape and cleans everything up.
 // When the browser takes the graphics context away, the shape stops and leaves the page complete. When the context
-// comes back, it starts again at the same progress.
+// comes back, it starts again at the same progress and the same quality.
 // getBands: loudness of the bass, mids and highs from 0 to 1, or null when no music plays.
 export function startShape(canvas, options = {}) {
-	let running = start(canvas, options)
+	// one for the whole visit: a restart keeps what the speed of the screen has taught
+	const speed = { state: startQuality }
+	let running = start(canvas, options, speed)
 	let savedProgress = null
 	let savedPlace
 	const listeners = new AbortController()
@@ -44,7 +46,10 @@ export function startShape(canvas, options = {}) {
 		running = null
 	}, { signal })
 	canvas.addEventListener("webglcontextrestored", () => {
-		running ||= start(canvas, options, savedProgress, savedPlace)
+		if (running) return
+		// when the visitor has scrolled meanwhile, the shape starts at the place the page is at now
+		const hasScrolled = !savedPlace || hasScrolledSince(savedPlace)
+		running = start(canvas, options, speed, hasScrolled ? null : savedProgress, savedPlace)
 	}, { signal })
 	return () => {
 		listeners.abort()
@@ -56,7 +61,7 @@ export function startShape(canvas, options = {}) {
 // Starts one run of the shape: one loop, one renderer, its own listeners.
 // startProgress: the progress to continue from, or null to take the scroll position.
 // startPlace: what stop() returned of an earlier run, to put the page back exactly.
-function start(canvas, { getBands = () => null }, startProgress = null, startPlace) {
+function start(canvas, { getBands = () => null }, speed, startProgress = null, startPlace) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
@@ -80,7 +85,6 @@ function start(canvas, { getBands = () => null }, startProgress = null, startPla
 	let lastFrame = 0
 	// null: the next frame takes the scroll position directly, without playing the forms before it
 	let progress = startProgress
-	let quality = 1
 	let frameTimes = []
 	// the previous frame was drawn too, so the time between the two is the time of a frame
 	let followsDrawnFrame = false
@@ -99,7 +103,7 @@ function start(canvas, { getBands = () => null }, startProgress = null, startPla
 	}
 
 	function resize() {
-		renderer.resize(Math.min(devicePixelRatio, narrowScreen.matches ? 1.75 : 2) * quality)
+		renderer.resize(Math.min(devicePixelRatio, narrowScreen.matches ? 1.75 : 2) * speed.state.quality)
 		halfWidth = HALF_HEIGHT * canvas.clientWidth / canvas.clientHeight
 		measureStops()
 		requestDraw()
@@ -251,7 +255,7 @@ function start(canvas, { getBands = () => null }, startProgress = null, startPla
 	function draw(now) {
 		frame = 0
 		const elapsed = now - lastFrame
-		const delta = Math.min((now - lastFrame) / 1000, .05)
+		const delta = Math.min(elapsed / 1000, .05)
 		lastFrame = now
 		const isStill = reducedMotion.matches
 		const scrolled = findProgress(scrollY + innerHeight / 2, centers)
@@ -261,9 +265,10 @@ function start(canvas, { getBands = () => null }, startProgress = null, startPla
 		const landed = isLanded(progress, firstProject, lastProject)
 		const isResting = Math.abs(progress - target) < .004
 		if (!landed) {
+			// before the drawing: a new resolution clears the canvas
+			if (followsDrawnFrame && elapsed <= LONGEST_FRAME) measure(elapsed)
 			showPicture(progress < firstProject ? 0 : 1)
 			renderer.draw(createState())
-			if (followsDrawnFrame && elapsed <= LONGEST_FRAME) measure(elapsed)
 		}
 		followsDrawnFrame = !landed && !isStill
 		// after the drawing: the shape and the image of the page change places in the same frame
@@ -274,15 +279,15 @@ function start(canvas, { getBands = () => null }, startProgress = null, startPla
 		if (!isStill && !(landed && isResting)) requestDraw()
 	}
 
-	// a slow screen gets fewer pixels, and never more again
+	// a slow screen gets fewer pixels
 	function measure(elapsed) {
 		frameTimes.push(elapsed)
 		if (frameTimes.length < MEASURED_FRAMES) return
-		const next = nextQuality(quality, frameTimes)
+		const next = nextQuality(speed.state, frameTimes)
 		frameTimes = []
-		if (next === quality) return
-		quality = next
-		resize()
+		const hasChanged = next.quality !== speed.state.quality
+		speed.state = next
+		if (hasChanged) resize()
 	}
 
 	function requestDraw() {
@@ -363,15 +368,21 @@ function hasLeft(target) {
 }
 
 // Runs a change of the layout, while the text the visitor is looking at stays in its place.
-// Returns that text and where it was. Given back as `earlier` when the layout changes back, the same text is used when the
-// visitor hasn't scrolled in the meantime: then the page ends up exactly where it was.
+// Returns where the page was before and after. Given back as `earlier` when the layout changes back: when the visitor
+// hasn't scrolled in the meantime, the page goes back exactly to where it was, also at the top and at the bottom.
 function keepPlace(change, earlier) {
-	const isEarlierValid = earlier?.text.isConnected && Math.abs(earlier.text.getBoundingClientRect().top - earlier.top) < 1
-	const place = isEarlierValid ? earlier : findPlace()
-	const isAtTop = scrollY === 0
+	const isUnmoved = earlier && !hasScrolledSince(earlier)
+	const before = scrollY
+	const { text, top } = findPlace()
 	change()
-	if (place.text && !isAtTop) scrollBy({ top: place.text.getBoundingClientRect().top - place.top, behavior: "instant" })
-	return place
+	if (isUnmoved) scrollTo({ top: earlier.before, behavior: "instant" })
+	else if (text && before !== 0) scrollBy({ top: text.getBoundingClientRect().top - top, behavior: "instant" })
+	return { before: isUnmoved ? earlier.before : before, after: scrollY }
+}
+
+// the page settles a pixel or so after a change of the layout, which is no scrolling by the visitor
+function hasScrolledSince(place) {
+	return Math.abs(scrollY - place.after) > 3
 }
 
 function findPlace() {
