@@ -4,6 +4,7 @@ import { existsSync } from "node:fs"
 import { projects } from "../../src/data/projects.js"
 import { techniques, levelLabels } from "../../src/data/techniques.js"
 import { getSong } from "../../src/data/song.js"
+import { principles } from "../../src/data/principles.js"
 
 test("the four projects are complete and in order", () => {
 	assert.deepEqual(projects.map(({ title }) => title),
@@ -26,6 +27,12 @@ test("the squad page is the first one, in NodeJS", () => {
 test("every technique has a level", () => {
 	assert.equal(techniques.length, 25)
 	assert.ok(techniques.every(({ level }) => levelLabels[level]))
+})
+
+test("the four principles of RAPPE are in order and have a text", () => {
+	assert.deepEqual(principles.map(({ letters }) => letters), ["R", "A", "P", "PE"])
+	assert.deepEqual(principles.map(({ name }) => name), ["Responsive", "Accessible", "Performant", "Progressively enhanced"])
+	for (const { letters, name, text } of principles) assert.ok(letters && name && text, name)
 })
 
 test("the song is null when Apple can't be reached", async () => {

@@ -7,7 +7,8 @@ import { mix } from "./numbers.js"
 // A tracked stop takes its place and size from an element in the page, so it has no at, size and fit. It is the element
 // of the stop, or the one in `element`.
 // movesFirst: on its way to the next stop the shape first moves up or down and then changes its form, so only a thin
-// line passes the text there. Without it both happen at the same time.
+// line passes the text there. Without it both happen at the same time. Instead of true it can be the part of the way in
+// which the height changes, then it waits until the text below the line has gone by: the form still changes in the second half.
 // passing: on its way to the next stop the shape stays in view next to this text, until the text has gone by.
 // The numbers are the parts of the way in which something happens:
 // change: the form. aside: the place from left to right and the width, to the free space next to the text.
@@ -50,7 +51,7 @@ export const stops = [
 		}
 	},
 	{
-		name: "stack", form: "wave", isTracked: true, movesFirst: true, turn: [.5, 0], follow: 0, color: music.color,
+		name: "stack", form: "wave", isTracked: true, movesFirst: [.6, 1], turn: [.5, 0], follow: 0, color: music.color,
 		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0], globe: 0
 	},
 	music,

@@ -71,3 +71,14 @@ test("going straight to the next stop starts and ends exactly there", () => {
 	// first the height, then the rest
 	assertClose(mixPoses(true, low, high, .5), { ...low, y: high.y })
 })
+
+test("a late start of the height keeps the shape at its height until the part in which it comes", () => {
+	const late = [.6, 1]
+	assert.equal(mixPoses(late, low, high, .5).y, low.y)
+	assert.equal(mixPoses(late, low, high, .6).y, low.y)
+	assert.ok(mixPoses(late, low, high, .8).y > low.y)
+	assertClose(mixPoses(late, low, high, 1), high)
+	// the form changes in the second half, as with true
+	assert.equal(mixPoses(late, low, high, .5).amount, mixPoses(true, low, high, .5).amount)
+	assert.equal(mixPoses(late, low, high, .8).amount, mixPoses(true, low, high, .8).amount)
+})

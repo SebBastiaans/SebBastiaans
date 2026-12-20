@@ -52,7 +52,8 @@ export function mixPassing(parts, start, end, whole, textRight, screen) {
 // Straight to the next stop. movesFirst: see stops.js
 export function mixPoses(movesFirst, start, end, whole) {
 	// amount: how far the form is. heightAmount: how far the shape is on its way up or down.
-	const [heightAmount, amount] = movesFirst ? splitMix(whole) : [whole, whole]
+	const [heightAmount, amount] = Array.isArray(movesFirst) ? [findPart(whole, movesFirst), findPart(whole, [.5, 1])]
+		: movesFirst ? splitMix(whole) : [whole, whole]
 	return {
 		amount,
 		x: mix(start.x, end.x, amount),

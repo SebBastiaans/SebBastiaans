@@ -219,6 +219,70 @@ html[data-shape="running"] section + section {
 		opacity: 0;
 	}
 
+	/* The image of a project next to its name, on the outside of the blob. It is in the page and only displayed here,
+	   so nothing is downloaded on a phone, a tablet or a small window. The name is the anchor. The width is what is
+	   left between the name and the margin of the page, at most 14rem. No preview in an open project. */
+	@media (hover: hover) and (pointer: fine) and (width >= 1200px) {
+		@supports (anchor-name: --a) {
+			/* a long name takes two lines, so the image has the room next to it */
+			html[data-shape="running"] .branch {
+				max-width: 10rem;
+			}
+
+			html[data-shape="running"]:not([data-project]) .project-preview {
+				display: block;
+				position: absolute;
+				top: anchor(center);
+				max-width: 14rem;
+				pointer-events: none;
+				visibility: hidden;
+				opacity: 0;
+				/* it comes from the name, and moves away from it */
+				translate: var(--preview-shift) -50%;
+			}
+
+			html[data-shape="running"] .branch[data-side="left"] + .project-preview {
+				--preview-shift: 8px;
+				right: anchor(left);
+				left: 0;
+				justify-self: end;
+				margin-right: 0.25rem;
+			}
+
+			html[data-shape="running"] .branch[data-side="right"] + .project-preview {
+				--preview-shift: -8px;
+				left: anchor(right);
+				right: 0;
+				justify-self: start;
+				margin-left: 0.25rem;
+			}
+
+			html[data-shape="running"]:not([data-project]) .branch:is(:hover, :focus-visible) + .project-preview {
+				visibility: visible;
+				opacity: 1;
+				translate: 0 -50%;
+			}
+
+			/* only coming is slow: when the mouse goes on to another name, this one is gone at once */
+			@media (prefers-reduced-motion: no-preference) {
+				html[data-shape="running"] .branch:is(:hover, :focus-visible) + .project-preview {
+					transition: opacity 0.2s, translate 0.2s;
+				}
+			}
+
+			.project-preview img {
+				display: block;
+				width: 100%;
+				/* not the height of the file: the previews are all the same size */
+				height: auto;
+				aspect-ratio: 16 / 10;
+				object-fit: cover;
+				/* a dark screenshot on a dark page has no edge */
+				box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.2));
+			}
+		}
+	}
+
 	html[data-shape="running"] .branch[aria-expanded="false"] + .project-details :is(.project-text, .project-close) {
 		opacity: 0;
 	}

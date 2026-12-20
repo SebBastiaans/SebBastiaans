@@ -1090,3 +1090,126 @@ for (const { name: situation, size, isStill } of [
 		expect(checked).toBeGreaterThan(50)
 	})
 }
+
+const getPreview = (page, index) => page.locator(".project-preview").nth(index)
+const getPreviews = page => page.locator(".project-preview")
+// the previews that can be seen at this moment, also while they fade
+const countShown = page => getPreviews(page).evaluateAll(items => items.filter(item => {
+	const { display, visibility, opacity } = getComputedStyle(item)
+	return display !== "none" && visibility !== "hidden" && Number(opacity) > 0
+}).length)
+
+const overlaps = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+
+test.describe("previews", () => {
+	test.skip(({ viewport }) => viewport.width !== 1440, "previews are for big screens")
+
+	test("every project name shows its own image on the outside, in the screen and over nothing else", async ({ page }) => {
+		await openWork(page)
+		await expect(getPreviews(page)).toHaveCount(4)
+		await expect(getPreviews(page).first()).toHaveAttribute("aria-hidden", "true")
+		await expect(page.locator(".branch + .project-preview")).toHaveCount(4)
+		const { width, height } = page.viewportSize()
+		const blob = await page.locator(".blob").boundingBox()
+		for (const [index, { image, title }] of projects.entries()) {
+			await expect(getPreview(page, index)).toBeHidden()
+			await getButton(page, index).hover()
+			await expect(getPreview(page, index)).toHaveCSS("opacity", "1", { timeout: 300 })
+			await expect(page.locator(".project-preview img").nth(index)).toHaveJSProperty("complete", true)
+			expect(await page.locator(".project-preview img").nth(index).evaluate(item => item.currentSrc)).toContain(image.replace(/\.png$/, ""))
+			expect(await countShown(page), title).toBe(1)
+			const [box, name] = await Promise.all([getPreview(page, index).boundingBox(), getButton(page, index).boundingBox()])
+			if (branches[index].x < 0) expect(box.x + box.width, `${title} on the outside`).toBeLessThanOrEqual(name.x)
+			else expect(box.x, `${title} on the outside`).toBeGreaterThanOrEqual(name.x + name.width)
+			expect(box.x).toBeGreaterThanOrEqual(0)
+			expect(box.y).toBeGreaterThanOrEqual(0)
+			expect(box.x + box.width).toBeLessThanOrEqual(width)
+			expect(box.y + box.height).toBeLessThanOrEqual(height)
+			expect(overlaps(box, blob), `${title} over the blob`).toBe(false)
+			// the preview and the name are together at the middle of the name
+			expect(Math.abs(box.y + box.height / 2 - (name.y + name.height / 2))).toBeLessThan(2)
+			const covered = [
+				...await getTextBoxes(page),
+				...await page.locator(".my-world, .scroll-line, header :is(a, button)").evaluateAll(items => items.map(item => {
+					const { x, y, width, height } = item.getBoundingClientRect()
+					return { name: item.className || item.tagName, x, y, width, height }
+				}))
+			].filter(text => overlaps(box, text))
+			expect(covered.map(({ name }) => name), `${title} over text`).toEqual([])
+		}
+	})
+
+	test("a preview is gone when the mouse leaves, and also comes with the keyboard focus", async ({ page }) => {
+		await openWork(page)
+		await getButton(page, 1).hover()
+		await expect(getPreview(page, 1)).toHaveCSS("opacity", "1")
+		await page.mouse.move(5, 5)
+		expect(await countShown(page)).toBe(0)
+		await getButton(page, 3).focus()
+		await page.keyboard.press("Shift+Tab")
+		await page.keyboard.press("Tab")
+		await expect(getButton(page, 3)).toBeFocused()
+		await expect(getPreview(page, 3)).toHaveCSS("opacity", "1", { timeout: 300 })
+		expect(await countShown(page)).toBe(1)
+		await getButton(page, 3).blur()
+		expect(await countShown(page)).toBe(0)
+	})
+
+	test("moving quickly over all names leaves one preview", async ({ page }) => {
+		await openWork(page)
+		const boxes = await Promise.all([0, 1, 2, 3].map(index => getButton(page, index).boundingBox()))
+		for (let round = 0; round < 3; round++) {
+			for (const { x, y, width, height } of boxes) {
+				await page.mouse.move(x + width / 2, y + height / 2, { steps: 2 })
+				// leaving is at once: the one before is never visible next to the new one
+				expect(await countShown(page)).toBeLessThanOrEqual(1)
+			}
+		}
+		await expect(getPreview(page, 3)).toHaveCSS("opacity", "1")
+		expect(await countShown(page)).toBe(1)
+	})
+
+	test("clicking while the preview fades in shows no preview in the open project", async ({ page }) => {
+		await openWork(page)
+		for (const index of [0, 3]) {
+			await getButton(page, index).hover()
+			await getButton(page, index).click()
+			// at once: no wait for the end of a fade
+			expect(await countShown(page)).toBe(0)
+			await expectOpen(page, index)
+			await getClose(page, index).click()
+			await expectClosed(page)
+			await page.mouse.move(5, 5)
+		}
+	})
+
+	test("with reduced motion the preview is there at once", async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: "reduce" })
+		await openWork(page)
+		await getButton(page, 0).hover()
+		await expect(getPreview(page, 0)).toHaveCSS("transition-duration", "0s")
+		await expect(getPreview(page, 0)).toHaveCSS("opacity", "1")
+	})
+})
+
+test("there are no previews below 1200px and no request for them", async ({ page }) => {
+	test.skip(page.viewportSize().width !== 1440, "sets its own sizes")
+	const sources = []
+	for (const [size, hasTouch] of [[{ width: 1199, height: 900 }, false], [{ width: 390, height: 844 }, true]]) {
+		const context = await page.context().browser().newContext({ viewport: size, hasTouch })
+		const small = await context.newPage()
+		const requests = []
+		small.on("request", request => requests.push(request.url()))
+		await small.goto("/")
+		await small.locator("html[data-shape]").waitFor()
+		await goTo(small, "work")
+		await getButton(small, 0).hover({ force: true })
+		await getButton(small, 0).focus()
+		expect(await countShown(small), `${size.width} wide`).toBe(0)
+		await expect(getPreview(small, 0)).toBeHidden()
+		sources.push(...await small.locator(".project-preview img").evaluateAll(items => items.map(item => item.getAttribute("src"))))
+		for (const source of sources) expect(requests.filter(url => url.endsWith(source)), `${source} at ${size.width}`).toEqual([])
+		await context.close()
+	}
+	expect(sources).toHaveLength(8)
+})

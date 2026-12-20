@@ -1,0 +1,73 @@
+---
+import { principles } from "../data/principles.js"
+---
+
+<div class="how">
+	<h3>How I build</h3>
+	<ul>
+		{
+			principles.map(({ letters, name, text }) => (
+				<li class="principle">
+					<!-- decoration: the name below says the same -->
+					<span class="principle-letters" aria-hidden="true">{letters}</span>
+					<h4>{name}</h4>
+					<p>{text}</p>
+				</li>
+			))
+		}
+	</ul>
+</div>
+
+<style>
+	/* the columns follow the space of this part, not the screen */
+	.how {
+		container-type: inline-size;
+		display: grid;
+		gap: 1.5rem;
+		width: 100%;
+		margin-top: 3rem;
+	}
+
+	h3 {
+		font-size: inherit;
+	}
+
+	ul {
+		display: grid;
+		gap: 2.5rem 2rem;
+		padding: 0;
+		list-style: none;
+	}
+
+	.principle {
+		display: grid;
+		align-content: start;
+		gap: 0.5rem;
+	}
+
+	.principle-letters {
+		font-size: clamp(2.5rem, 5.5vw, 4.5rem);
+		font-weight: 300;
+		font-stretch: 110%;
+		line-height: 1;
+		letter-spacing: -0.03em;
+		color: var(--color-accent);
+	}
+
+	h4 {
+		font-weight: 500;
+		font-size: inherit;
+	}
+
+	@container (width >= 32rem) {
+		ul {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+	}
+
+	@container (width >= 56rem) {
+		ul {
+			grid-template-columns: repeat(4, minmax(0, 1fr));
+		}
+	}
+</style>
