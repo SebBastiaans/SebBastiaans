@@ -2,7 +2,7 @@ import { test, expect } from "@playwright/test"
 import sharp from "sharp"
 import { projects } from "../../src/data/projects.js"
 import { branches, BRANCH_END } from "../../src/shape/branches.js"
-import { collectErrors, expectPlainList, goTo, goToProgress } from "./go-to.js"
+import { collectErrors, expectPlainList, goTo, goToProgress, goToProgressWithoutMotion } from "./go-to.js"
 
 const WORK = 2
 
@@ -349,6 +349,63 @@ test("stays open while the visitor scrolls a little", async ({ page }) => {
 	}
 })
 
+test("stays open and in the screen when the visitor turns the phone, in both directions", async ({ page }) => {
+	await openWork(page)
+	await getButton(page, 2).click()
+	await expectOpen(page, 2)
+	const { width, height } = page.viewportSize()
+	for (const size of [{ width: height, height: width }, { width, height }]) {
+		await page.setViewportSize(size)
+		// the resize is handled, and what it closes would be closed
+		await page.evaluate(async () => {
+			for (let count = 0; count < 3; count++) await new Promise(requestAnimationFrame)
+		})
+		await expectOpen(page, 2)
+		await expect(getDetails(page, 2)).toBeInViewport({ ratio: .95 })
+	}
+	await page.keyboard.press("Escape")
+	await expectClosed(page)
+	await expect(getButton(page, 2)).toBeInViewport()
+})
+
+test("the second tap of a double tap does nothing, after that everything works", async ({ page }) => {
+	test.skip(!isNarrow(page), "a tap is for narrow screens")
+	await openWork(page)
+	// counted and not followed, so the test doesn't need the internet
+	await page.evaluate(() => {
+		window.followed = 0
+		document.addEventListener("click", event => {
+			if (!event.target.closest("a") || event.defaultPrevented) return
+			window.followed++
+			event.preventDefault()
+		})
+	})
+	const button = await getButton(page, 2).boundingBox()
+	// not by its role: a hidden link has none
+	const link = getDetails(page, 2).locator("a", { hasText: "Visit site" })
+	const place = await link.evaluate(item => {
+		const { left, top, width, height } = item.getBoundingClientRect()
+		return { x: left + width / 2, y: top + height / 2 }
+	})
+	// the link lies in the same place as the button
+	expect(place.y).toBeGreaterThan(button.y - 20)
+	expect(place.y).toBeLessThan(button.y + button.height + 20)
+	const x = button.x + button.width / 2
+	const y = Math.min(Math.max(place.y, button.y + 2), button.y + button.height - 2)
+	await page.touchscreen.tap(x, y)
+	await page.touchscreen.tap(x, y)
+	await expectOpen(page, 2)
+	expect(await page.evaluate(() => window.followed)).toBe(0)
+	// right after it, with the keyboard
+	await link.focus()
+	await page.keyboard.press("Enter")
+	expect(await page.evaluate(() => window.followed)).toBe(1)
+	// a later tap in the same place. The time is what is tested here, so this one waits for it.
+	await page.waitForTimeout(600)
+	await page.touchscreen.tap(x, y)
+	expect(await page.evaluate(() => window.followed)).toBe(2)
+})
+
 test("a button that is pressed before Work is in its place brings the project into the screen", async ({ page }) => {
 	await page.goto("/")
 	await goToProgress(page, WORK - .3)
@@ -436,6 +493,7 @@ for (const [place, getFocused] of [["title", getTitle], ["close button", getClos
 		const errors = collectErrors(page)
 		await openWork(page)
 		await getButton(page, 2).click()
+		await expect.poll(() => isPlaying(getDetails(page, 2).locator("video"))).toBe(true)
 		await getFocused(page, 2).focus()
 		await page.evaluate(() => new Promise(resolve => {
 			const canvas = document.querySelector(".shape")
@@ -475,22 +533,30 @@ test("stays in view from About until it is a line", async ({ page }) => {
 	}
 })
 
-for (const size of [null, { width: 820, height: 1180 }]) test(`touches no text from About to Tech stack${size ? " on a tablet" : ""}`, async ({ page }) => {
-	test.skip(size && isNarrow(page), "sets its own size")
-	if (size) await page.setViewportSize(size)
-	await page.goto("/")
-	await page.locator("html[data-shape]").waitFor()
-	// not visibility: that is how the page itself hides text
-	await page.addStyleTag({ content: "header, main { opacity: 0 }" })
-	let checked = 0
-	for (const progress of range(1, 3, .1)) {
-		await goToProgress(page, progress)
-		for (const { name, ...clip } of await getTextBoxes(page)) {
-			checked++
-			// text with a shape behind it has more than one color when the text itself is invisible
-			const { channels } = await sharp(await page.screenshot({ clip })).stats()
-			expect.soft(Math.max(...channels.map(({ stdev }) => stdev)), `shape behind "${name}" at ${progress}`).toBe(0)
+const tablet = { width: 820, height: 1180 }
+for (const { name: situation, size, isStill } of [
+	{ name: "" }, { name: " on a tablet", size: tablet },
+	{ name: " with reduced motion", isStill: true }, { name: " on a tablet with reduced motion", size: tablet, isStill: true }
+]) {
+	test(`touches no text from About to Tech stack${situation}`, async ({ page }) => {
+		test.skip(size && isNarrow(page), "sets its own size")
+		if (size) await page.setViewportSize(size)
+		if (isStill) await page.emulateMedia({ reducedMotion: "reduce" })
+		await page.goto("/")
+		await page.locator("html[data-shape]").waitFor()
+		// not visibility: that is how the page itself hides text
+		await page.addStyleTag({ content: "header, main { opacity: 0 }" })
+		let checked = 0
+		// without motion the shape jumps halfway between two stops, so the steps are smaller
+		for (const progress of range(1, 3, isStill ? .05 : .1)) {
+			await (isStill ? goToProgressWithoutMotion : goToProgress)(page, progress)
+			for (const { name, ...clip } of await getTextBoxes(page)) {
+				checked++
+				// text with a shape behind it has more than one color when the text itself is invisible
+				const { channels } = await sharp(await page.screenshot({ clip })).stats()
+				expect.soft(Math.max(...channels.map(({ stdev }) => stdev)), `shape behind "${name}" at ${progress}`).toBe(0)
+			}
 		}
-	}
-	expect(checked).toBeGreaterThan(50)
-})
+		expect(checked).toBeGreaterThan(50)
+	})
+}

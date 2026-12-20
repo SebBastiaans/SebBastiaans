@@ -133,6 +133,10 @@ html[data-shape="running"] section + section {
 	/* relative: above the hidden projects that share its place */
 	html[data-shape="running"] .branch[aria-expanded="true"] + .project-details {
 		position: relative;
+	}
+
+	html[data-shape="running"] .branch[aria-expanded="true"] + .project-details,
+	html[data-shape="running"] .branch[aria-expanded="true"] + .project-details video {
 		visibility: visible;
 	}
 

@@ -75,6 +75,8 @@ const detailsId = `project-${slug}`
 		width: 100%;
 		height: 100%;
 		object-fit: cover;
+		/* only visible in an opened project, see global.css: after a lost context its last frame would cover the image */
+		visibility: hidden;
 	}
 
 	.project-media :global(img) {

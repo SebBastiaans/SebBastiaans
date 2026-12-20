@@ -21,7 +21,7 @@ export const goTo = async (page, name) => {
 }
 
 // also between two stops, for example 1.5
-export const goToProgress = async (page, progress) => {
+const scrollToProgress = async (page, progress) => {
 	await waitForLayout(page)
 	await page.locator("[data-stop]").evaluateAll((items, progress) => {
 		const centers = items.map(item => {
@@ -32,7 +32,21 @@ export const goToProgress = async (page, progress) => {
 		const middle = centers[from] + (centers[from + 1] - centers[from]) * (progress - from)
 		scrollTo({ top: middle - innerHeight / 2, behavior: "instant" })
 	}, progress)
+}
+
+export const goToProgress = async (page, progress) => {
+	await scrollToProgress(page, progress)
 	await waitForProgress(page, progress)
+}
+
+// With reduced motion the shape is always at a stop, so its progress is never the one of the page. It is drawn once, in
+// the frame of the scroll event: the second frame after the scroll is always later.
+export const goToProgressWithoutMotion = async (page, progress) => {
+	await scrollToProgress(page, progress)
+	await page.evaluate(async () => {
+		for (let count = 0; count < 2; count++) await new Promise(requestAnimationFrame)
+	})
+	expect(await page.locator(".shape").evaluate(canvas => Number(canvas.dataset.progress) % 1)).toBe(0)
 }
 
 export const collectErrors = page => {
@@ -58,4 +72,6 @@ export const expectPlainList = async page => {
 	}
 	for (let index = 1; index < 4; index++) expect(tops[index]).toBeGreaterThan(tops[index - 1] + 100)
 	await expect(page.locator("#work button:visible")).toHaveCount(0)
+	// a video that has played would cover the image with its last frame
+	await expect(page.locator("#work video:visible")).toHaveCount(0)
 }

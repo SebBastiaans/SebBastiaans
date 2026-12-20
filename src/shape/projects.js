@@ -1,6 +1,10 @@
+// The second tap of a double tap comes within this time after the first one, in milliseconds, and within this distance, in pixels
+const DOUBLE_TAP = { time: 500, distance: 40 }
+
 // The projects in the Work section while the shape runs: a button at every branch, and one project at a time that is
 // shown in the place of the blob. Without the shape they are a plain list, without buttons.
-// onChange runs after a project is opened or closed, not after reset(). The listeners stop with the signal, reset() brings back the list.
+// onChange runs after a project is opened or closed, not after reset(). The listeners stop with the signal, reset() brings
+// back the list.
 export function createProjects({ signal, onChange }) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
@@ -14,6 +18,8 @@ export function createProjects({ signal, onChange }) {
 	}))
 	// the index of the project that is shown, or null
 	let open = null
+	// the click that opened it
+	let opening = null
 
 	const hasFocus = ({ details }) => details.contains(document.activeElement)
 
@@ -38,6 +44,16 @@ export function createProjects({ signal, onChange }) {
 		if (video) video.currentTime = 0
 		playVideo()
 		onChange()
+	}
+
+	// A project opens in the place of the buttons, so the second tap of a double tap would follow a link of it.
+	// With the keyboard a click has no detail, and that always works.
+	function stopDoubleTap(event) {
+		const { detail, timeStamp, clientX, clientY } = event
+		if (!detail || !opening?.detail || timeStamp - opening.timeStamp > DOUBLE_TAP.time) return
+		if (Math.hypot(clientX - opening.clientX, clientY - opening.clientY) > DOUBLE_TAP.distance) return
+		event.preventDefault()
+		event.stopPropagation()
 	}
 
 	// movesFocus: back to the button of the project
@@ -74,8 +90,13 @@ export function createProjects({ signal, onChange }) {
 	toggleButtons(true)
 	// the details are hidden from now on, so the focus can't stay in them
 	projects.find(hasFocus)?.button.focus({ preventScroll: true })
-	projects.forEach(({ button, closeButton }, index) => {
-		button.addEventListener("click", () => show(index), { signal })
+	projects.forEach(({ button, details, closeButton }, index) => {
+		button.addEventListener("click", event => {
+			opening = event
+			show(index)
+		}, { signal })
+		// mousedown moves the focus, also after a tap
+		for (const name of ["mousedown", "click"]) details.addEventListener(name, stopDoubleTap, { signal, capture: true })
 		closeButton.addEventListener("click", closeAndReturn, { signal })
 	})
 	document.addEventListener("keydown", event => {

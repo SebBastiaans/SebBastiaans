@@ -1,21 +1,16 @@
 import { forms } from "./forms.js"
 import { isInsideCircle, START_LONGITUDE, turnGlobe } from "./globe.js"
 import landUrl from "../assets/land.png?url"
-import { clamp, mix } from "./numbers.js"
+import { clamp } from "./numbers.js"
+import { mixPassing, mixPoses } from "./path.js"
 import { createProjects } from "./projects.js"
 import { MEASURED_FRAMES, nextQuality, startQuality } from "./quality.js"
 import { createRenderer, DISTANCE, HALF_HEIGHT } from "./renderer.js"
-import { approach, findProgress, findPart, findSegment, REST, splitMix } from "./scroll.js"
+import { approach, findProgress, findSegment, REST } from "./scroll.js"
 import { getStop, mixStops, stops } from "./stops.js"
 
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const work = stops.findIndex(({ name }) => name === "work")
-// in pixels, between the shape and the text it passes
-const GUTTER = 24
-// on a narrow screen the shape may be this much wider than the space next to the text, the rest is off the screen
-const PASSING_OVERFLOW = 1.2
-// while it passes text, the middle of the shape stays above this part of the height of the screen
-const LOWEST = .8
 
 // the cyberpunk look comes and goes in this many seconds, and the glitch at its start takes this long
 const CYBER_SECONDS = .4
@@ -124,11 +119,26 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	// how much every branch of the blob is pointed at, from 0 to 1
 	let pointed = branchButtons.map(() => 0)
 
+	// the projects of the Work section, as soon as the page has room for the shape
+	let projects
+
 	function measureStops() {
 		centers = stopElements.map(element => {
 			const box = element.getBoundingClientRect()
 			return box.top + scrollY + box.height / 2
 		})
+	}
+
+	// When the layout moves Work, for example when a phone is turned, an open project comes along into the screen. The
+	// address bar of a phone also changes the size of the screen, but it moves nothing in the page.
+	function followLayout() {
+		const before = centers?.[work]
+		measureStops()
+		if (projects?.getOpen() != null && Math.abs(centers[work] - before) > 1) showStage()
+	}
+
+	function showStage() {
+		stopElements[work].scrollIntoView({ block: "center", behavior: "instant" })
 	}
 
 	// the circle of a sphere on the screen, in pixels. In perspective it is a bit wider than the ball itself.
@@ -151,7 +161,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	function resize() {
 		renderer.resize(Math.min(devicePixelRatio, narrowScreen.matches ? 1.75 : 2) * speed.state.quality)
 		halfWidth = HALF_HEIGHT * canvas.clientWidth / canvas.clientHeight
-		measureStops()
+		followLayout()
 		placeButton()
 		requestDraw()
 	}
@@ -176,47 +186,20 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		}
 	}
 
-	// the middle and the width of the free space next to the text that the shape passes after this stop
-	function getFreeSpace(index, shapeWidth) {
-		const toUnits = 2 * halfWidth / canvas.clientWidth
-		const left = Math.max(...passedTexts[index].map(text => text.getBoundingClientRect().right)) + GUTTER
-		const space = (canvas.clientWidth - left - GUTTER) * (narrowScreen.matches ? PASSING_OVERFLOW : 1)
-		const width = Math.min(space, shapeWidth / toUnits)
-		// in the middle of the screen when the text leaves room for that
-		return { x: Math.max(left + width / 2, canvas.clientWidth / 2) * toUnits - halfWidth, width: width * toUnits }
-	}
-
-	// From one stop to the next one, along the free space next to the text in between
-	function mixPassing(from, to, start, end, whole) {
-		const { change, aside, middle, down, arrive, home } = getStop(from, narrowScreen.matches).passing
-		const [fromWidth, toWidth] = [from, to].map(index => forms[formIndexes[stops[index].form]].width)
-		const amount = findPart(whole, change)
-		const toFree = findPart(whole, aside)
-		const toHome = findPart(whole, home)
-		const free = getFreeSpace(from, start.scale * fromWidth)
-		const width = mix(mix(start.scale * fromWidth, free.width, toFree), end.scale * toWidth, toHome)
-		const y = mix(mix(start.y, 0, findPart(whole, middle)), end.y, findPart(whole, down))
-		// The next stop is still below the screen for a while. On a phone the canvas goes on behind the address bar, so
-		// its height can be more than the one of the screen.
-		const lowest = (1 - 2 * LOWEST * innerHeight / canvas.clientHeight) * HALF_HEIGHT
-		return {
-			amount,
-			x: mix(mix(start.x, free.x, toFree), end.x, toHome),
-			y: mix(Math.max(y, lowest), y, findPart(whole, arrive)),
-			scale: width / mix(fromWidth, toWidth, amount)
-		}
-	}
-
-	// From one stop straight to the next one
-	function mixPoses(from, start, end, whole) {
-		// amount: how far the form is. heightAmount: how far the shape is on its way up or down.
-		const [heightAmount, amount] = stops[from].movesFirst ? splitMix(whole) : [whole, whole]
-		return {
-			amount,
-			x: mix(start.x, end.x, amount),
-			y: mix(start.y, end.y, heightAmount),
-			scale: mix(start.scale, end.scale, amount)
-		}
+	function getPath(from, to, whole) {
+		const start = getPose(from)
+		const end = getPose(to)
+		const { movesFirst, passing, form } = getStop(from, narrowScreen.matches)
+		if (!passing) return mixPoses(movesFirst, start, end, whole)
+		const textRight = Math.max(...passedTexts[from].map(text => text.getBoundingClientRect().right))
+		const getWidth = name => forms[formIndexes[name]].width
+		return mixPassing(
+			passing, { ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }, whole, textRight,
+			{
+				width: canvas.clientWidth, height: canvas.clientHeight, visibleHeight: innerHeight,
+				halfWidth, halfHeight: HALF_HEIGHT, isNarrow: narrowScreen.matches
+			}
+		)
 	}
 
 	function updateMotion(delta, isStill) {
@@ -268,11 +251,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 
 	function createState() {
 		const { from, to, mix: whole } = findSegment(progress, stops.length)
-		const start = getPose(from)
-		const end = getPose(to)
-		const { amount, x, y, scale } = stops[from].passing
-			? mixPassing(from, to, start, end, whole)
-			: mixPoses(from, start, end, whole)
+		const { amount, x, y, scale } = getPath(from, to, whole)
 		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
 		const look = mixStops(getStop(from, narrowScreen.matches), getStop(to, narrowScreen.matches), amount, theme)
 		return {
@@ -356,9 +335,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 
 	function handleProjectChange() {
 		// a button can be pressed while Work is still on its way into the screen
-		if (projects.getOpen() !== null && Math.abs(getScrolled() - work) > REST) {
-			stopElements[work].scrollIntoView({ block: "center", behavior: "instant" })
-		}
+		if (projects.getOpen() !== null && Math.abs(getScrolled() - work) > REST) showStage()
 		requestDraw()
 	}
 
@@ -369,7 +346,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	const listeners = new AbortController()
 	const { signal } = listeners
 	const bodySize = new ResizeObserver(() => {
-		measureStops()
+		followLayout()
 		requestDraw()
 	})
 
@@ -381,7 +358,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		renderer.setLand(map)
 		requestDraw()
 	})
-	let projects
 	showShape(root, startPlace, () => projects = createProjects({ signal, onChange: handleProjectChange }))
 	measureStops()
 	placeButton()

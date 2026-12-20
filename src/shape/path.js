@@ -1,0 +1,62 @@
+import { mix } from "./numbers.js"
+import { findPart, splitMix } from "./scroll.js"
+
+// The way of the shape from one stop to the next one, in plain numbers.
+// A pose is a place and a size in the units of the forms: { x, y, scale }, with 0, 0 in the middle of the screen.
+// screen: width and height of the canvas in pixels, visibleHeight: the part of that height that the visitor sees,
+// halfWidth and halfHeight: half of what the camera sees in the units of the forms, isNarrow: below 800px.
+
+// in pixels, between the shape and the text it passes
+const GUTTER = 24
+// on a narrow screen the shape may be this much wider than the space next to the text, the rest is off the screen
+const PASSING_OVERFLOW = 1.2
+// in pixels, the shape never gets smaller than this, also when very big text leaves no room next to it
+const SMALLEST = 40
+// while it passes text, the middle of the shape stays above this part of the height of the screen
+const LOWEST = .8
+
+// The middle and the width of the free space next to the text that the shape passes.
+// textRight: the right side of that text in pixels. shapeWidth: how wide the shape would like to be.
+export function getFreeSpace(textRight, shapeWidth, { width: screenWidth, halfWidth, isNarrow }) {
+	const toUnits = 2 * halfWidth / screenWidth
+	const left = textRight + GUTTER
+	const space = (screenWidth - left - GUTTER) * (isNarrow ? PASSING_OVERFLOW : 1)
+	const width = Math.max(SMALLEST, Math.min(space, shapeWidth / toUnits))
+	// in the middle of the screen when the text leaves room for that
+	return { x: Math.max(left + width / 2, screenWidth / 2) * toUnits - halfWidth, width: width * toUnits }
+}
+
+// Along the free space next to the text between the two stops.
+// parts: `passing` of the stop, see stops.js. start and end: the poses, with the width of their form in formWidth.
+export function mixPassing(parts, start, end, whole, textRight, screen) {
+	const amount = findPart(whole, parts.change)
+	const toFree = findPart(whole, parts.aside)
+	const toHome = findPart(whole, parts.home)
+	const startWidth = start.scale * start.formWidth
+	const free = getFreeSpace(textRight, startWidth, screen)
+	const width = mix(mix(startWidth, free.width, toFree), end.scale * end.formWidth, toHome)
+	const y = mix(mix(start.y, 0, findPart(whole, parts.middle)), end.y, findPart(whole, parts.down))
+	// The next stop is still below the screen for a while. On a phone the canvas goes on behind the address bar, so
+	// its height can be more than the one of the screen. At both stops this doesn't count: there the shape is exactly in
+	// its place, also when that is outside the screen. With reduced motion the page can be anywhere at that moment.
+	const lowest = (1 - 2 * LOWEST * screen.visibleHeight / screen.height) * screen.halfHeight
+	const keepsInView = findPart(whole, parts.middle) * (1 - findPart(whole, parts.arrive))
+	return {
+		amount,
+		x: mix(mix(start.x, free.x, toFree), end.x, toHome),
+		y: mix(y, Math.max(y, lowest), keepsInView),
+		scale: width / mix(start.formWidth, end.formWidth, amount)
+	}
+}
+
+// Straight to the next stop. movesFirst: see stops.js
+export function mixPoses(movesFirst, start, end, whole) {
+	// amount: how far the form is. heightAmount: how far the shape is on its way up or down.
+	const [heightAmount, amount] = movesFirst ? splitMix(whole) : [whole, whole]
+	return {
+		amount,
+		x: mix(start.x, end.x, amount),
+		y: mix(start.y, end.y, heightAmount),
+		scale: mix(start.scale, end.scale, amount)
+	}
+}
