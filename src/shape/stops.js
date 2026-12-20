@@ -51,7 +51,7 @@ export const stops = [
 		material: intro.material, shadow: 0, floor: intro.floor, globe: 0, falling: { text: ".work-more, #stack h2", aside: [0, .3] }
 	},
 	{
-		name: "stack", form: "wave", isTracked: true, movesFirst: [.6, 1], turn: [.5, 0], follow: 0, color: music.color,
+		name: "stack", form: "wave", isTracked: true, movesFirst: [.6, 1], turn: [.5, 0], follow: 0, color: { light: "#3a645c", dark: "#4f8278" },
 		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0], globe: 0
 	},
 	music,
