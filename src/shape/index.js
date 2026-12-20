@@ -1,4 +1,6 @@
 import { branches } from "./branches.js"
+import { getAmount, getBackWheels, getClouds, getMarkMoments, getReach, getStance, TYRE_WIDTH } from "./burnout.js"
+import { createRotation, DISTANCE, HALF_HEIGHT, rotate, toScreen } from "./camera.js"
 import { forms } from "./forms.js"
 import { isInsideCircle, START_LONGITUDE, turnGlobe } from "./globe.js"
 import landUrl from "../assets/land.png?url"
@@ -8,12 +10,13 @@ import { mixPassing, mixPoses } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { createProjects } from "./projects.js"
 import { MEASURED_FRAMES, nextQuality, startQuality } from "./quality.js"
-import { createRenderer, DISTANCE, HALF_HEIGHT } from "./renderer.js"
+import { createRenderer } from "./renderer.js"
 import { approach, findPart, findProgress, findSegment, REST } from "./scroll.js"
 import { getStop, mixStops, panel, stops } from "./stops.js"
 
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const work = stops.findIndex(({ name }) => name === "work")
+const cars = stops.findIndex(({ name }) => name === "cars")
 
 // the cyberpunk look comes and goes in this many seconds, and the glitch at its start takes this long
 const CYBER_SECONDS = .4
@@ -89,6 +92,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	const branchButtons = [...document.querySelectorAll(".branch")]
 	const media = [...document.querySelectorAll(".project-media")]
 	const myWorld = document.querySelector(".my-world")
+	// Cars stays in its place on the screen while the car does its burnout
+	const pinned = document.querySelector(".pinned")
+	const marks = document.querySelector(".tyre-marks")
 
 	// visible first: a hidden canvas has no size
 	canvas.hidden = false
@@ -130,12 +136,20 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	let opening = startOpening
 	// the image of the page is in charge of the opened project, and nothing is drawn
 	let isLanded = false
+	// how many pixels of scrolling Cars stays in its place
+	let hold = 0
+	// what the marks were drawn for
+	let drawnMarks = ""
+	// the car has left and the canvas is empty
+	let isGone = false
 
 	function measureStops() {
-		centers = stopElements.map(element => {
+		centers = stopElements.map((element, index) => {
 			const box = element.getBoundingClientRect()
-			return box.top + scrollY + box.height / 2
+			// Cars is longer than the screen, its stop is where the hold starts
+			return box.top + scrollY + (index === cars ? innerHeight : box.height) / 2
 		})
+		hold = stopElements[cars].offsetHeight - pinned.offsetHeight
 	}
 
 	// When the layout moves Work, for example when a phone is turned, an open project comes along into the screen. The
@@ -198,6 +212,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	}
 
 	function getPath(from, to, whole) {
+		// to Contact the car goes its own way, see getCar()
+		if (from === cars) return { amount: 0, ...getPose(cars) }
 		const start = getPose(from)
 		const end = getPose(to)
 		const { movesFirst, passing, form } = getStop(from, narrowScreen.matches)
@@ -299,21 +315,82 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		}
 	}
 
-	function createState() {
+	// how far the burnout is, from 0 to 1
+	function getBurnoutAmount() {
+		return getAmount(progress - cars, centers[cars + 1] - centers[cars], hold)
+	}
+
+	// What the burnout does with the shape. At 0 that is nothing.
+	function getCar(burnout) {
+		const pose = getPose(cars)
+		const reach = getReach(pose, halfWidth)
+		const { x, z, extraTurn, pitch, lift, isAway } = getStance(burnout, reach, time)
+		const ground = createRotation(getStop(cars).turn[0], 0)
+		const isBusy = findPart(burnout, [0, .1])
+		// The smoothed progress is a bit behind a fast visitor. When Cars has left its place meanwhile, the car goes with
+		// it, so it stays on its marks.
+		const { top } = pinned.getBoundingClientRect()
+		const belongsToPage = top < 0 ? findPart(progress, [cars - REST, cars]) : isBusy
+		return {
+			pose, ground, pitch, lift, isAway, extraTurn,
+			move: rotate(ground, [x, 0, z]).map(value => value * pose.scale),
+			shift: top * belongsToPage,
+			// the marks don't follow the mouse, so the car can't either
+			follow: 1 - isBusy,
+			clouds: burnout > 0 ? getClouds(burnout, time, reach) : null
+		}
+	}
+
+	// The marks on the ground, from where the back wheels started to where they are now. They are in the section that
+	// stays in its place, so their pixels are the ones of the screen during the hold.
+	function drawMarks(burnout) {
+		const { clientWidth: width, clientHeight: height } = canvas
+		const key = [burnout, width, height].join()
+		if (key === drawnMarks) return
+		drawnMarks = key
+		const { x, y, scale } = getPose(cars)
+		const reach = getReach({ x, scale }, halfWidth)
+		const [lean] = getStop(cars).turn
+		const ground = createRotation(lean, 0)
+		// A tyre touches the ground in a round spot, which the camera sees much wider than high. So the path is drawn with a
+		// round pen on a narrow drawing, and then stretched.
+		const flatness = Math.sin(lean)
+		const project = place => {
+			const [placeX, placeY, placeZ] = rotate(ground, place).map(value => value * scale)
+			return toScreen([x + placeX, y + placeY, placeZ], { width, height })
+		}
+		const wheels = getMarkMoments(burnout).map(moment => getBackWheels(moment, reach))
+		marks.style.opacity = findPart(burnout, [0, .1])
+		;[...marks.children].forEach((path, side) => {
+			if (!wheels.length) return path.removeAttribute("d")
+			const points = wheels.map(places => project(places[side]))
+			path.setAttribute("d", `M${points.map(point => `${(point.x * flatness).toFixed(2)} ${point.y.toFixed(1)}`).join("L")}`)
+			path.setAttribute("transform", `scale(${1 / flatness} 1)`)
+			// as wide as the tyre is at that distance
+			const [wheelX, floor, wheelZ] = wheels.at(-1)[side]
+			const [far, near] = [-.5, .5].map(part => project([wheelX, floor, wheelZ + part * TYRE_WIDTH]))
+			path.style.strokeWidth = `${near.y - far.y}px`
+		})
+	}
+
+	function createState(burnout) {
 		const { start, end, first, panelHeight, amount, x, y, scale } = getChange()
 		const theme = root.dataset.theme ?? (darkScheme.matches ? "dark" : "light")
 		const look = mixStops(start, end, amount, theme)
+		const { move, extraTurn, follow: carFollow, ...car } = getCar(burnout)
+		const follow = look.follow * carFollow
 		return {
 			look,
 			from: formIndexes[start.form],
 			to: formIndexes[end.form],
 			mix: amount,
 			first,
-			offset: [x, y],
+			...car,
+			offset: [x + move[0], y + move[1], move[2]],
 			scale,
 			rotation: [
-				look.turn[0] - mouse.smoothY * .07 * look.follow,
-				look.turn[1] + mouse.smoothX * .12 * look.follow
+				look.turn[0] - mouse.smoothY * .07 * follow,
+				look.turn[1] + extraTurn + mouse.smoothX * .12 * follow
 			],
 			time,
 			longitude: globe.longitude,
@@ -346,7 +423,12 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		updatePointed(delta, isStill)
 		const isResting = Math.abs(progress - target) < .004
 		if (isResting && Math.abs(progress - work) <= REST) projects.loadImages()
-		const state = isLanded ? null : createState()
+		const burnout = getBurnoutAmount()
+		const wasGone = isGone
+		isGone = burnout === 1
+		if (isGone && !wasGone) renderer.clear()
+		drawMarks(burnout)
+		const state = isLanded || isGone ? null : createState(burnout)
 		updateCyber(delta, isStill, state)
 		if (state) {
 			// before the drawing: a new resolution clears the canvas
@@ -354,7 +436,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 			showPicture(opening.index, isTakingOver)
 			renderer.draw({ ...state, cyber: cyber.value, glitch: cyber.glitch })
 		}
-		followsDrawnFrame = !isLanded && !isStill
+		followsDrawnFrame = Boolean(state) && !isStill
 		// after the drawing: the shape and the image of the page change places in the same frame
 		root.toggleAttribute("data-landed", isLanded)
 		root.toggleAttribute("data-opening", !isLanded && projects.getOpen() !== null)
@@ -365,8 +447,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		canvas.dataset.longitude = globe.longitude
 		canvas.dataset.cyber = cyber.value
 		canvas.dataset.resting = isResting
-		// landed and at rest there is nothing to do until the next scroll, but the look still has to fade out
-		if (!isStill && !(isLanded && isResting && cyber.value === cyberTarget)) requestDraw()
+		canvas.dataset.burnout = burnout
+		// landed or gone, and at rest, there is nothing to do until the next scroll, but the look still has to fade out
+		if (!isStill && !(!state && isResting && cyber.value === cyberTarget)) requestDraw()
 	}
 
 	// a slow screen gets fewer pixels
@@ -464,6 +547,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		delete canvas.dataset.longitude
 		delete canvas.dataset.cyber
 		delete canvas.dataset.open
+		delete canvas.dataset.burnout
+		for (const path of marks.children) path.removeAttribute("d")
 		delete root.dataset.landed
 		delete root.dataset.opening
 		delete root.dataset.waiting
@@ -516,11 +601,22 @@ function hasLeft(target) {
 function keepPlace(change, earlier) {
 	const isUnmoved = earlier && !hasScrolledSince(earlier)
 	const before = scrollY
-	const { text, top } = findPlace()
+	const { section, text, top } = findPlace()
 	change()
 	if (isUnmoved) scrollTo({ top: earlier.before, behavior: "instant" })
-	else if (text && before !== 0) scrollBy({ top: text.getBoundingClientRect().top - top, behavior: "instant" })
+	else if (text && before !== 0) scrollBy({ top: getDistance(section, text, top), behavior: "instant" })
 	return { before: isUnmoved ? earlier.before : before, after: scrollY }
+}
+
+// How far to scroll until this text of a section is at `top` on the screen. A part that stays in its place during the
+// scrolling doesn't tell that itself, its section does.
+function getDistance(section, text, top) {
+	const held = section.querySelector(".pinned") ?? section
+	const box = section.getBoundingClientRect()
+	const heldBox = held.getBoundingClientRect()
+	const heldTop = top - (text.getBoundingClientRect().top - heldBox.top)
+	// above the screen it is past its hold
+	return box.top - heldTop + (heldTop < 0 ? box.height - heldBox.height : 0)
 }
 
 // the page settles a pixel or so after a change of the layout, which is no scrolling by the visitor
@@ -532,6 +628,6 @@ function findPlace() {
 	const sections = [...document.querySelectorAll("section")]
 	const section = sections.findLast(item => item.getBoundingClientRect().top <= innerHeight / 2)
 	// the first text and not the section itself, which gets space above its text
-	const text = section?.firstElementChild
-	return { text, top: text?.getBoundingClientRect().top }
+	const text = (section?.querySelector(".pinned") ?? section)?.firstElementChild
+	return { section, text, top: text?.getBoundingClientRect().top }
 }

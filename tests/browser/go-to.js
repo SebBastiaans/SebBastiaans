@@ -11,27 +11,43 @@ const waitForProgress = (page, progress) => page.waitForFunction(progress => {
 // the font moves the text when it loads, after the place to scroll to is chosen
 const waitForLayout = page => page.evaluate(() => document.fonts.ready)
 
-export const goTo = async (page, name) => {
+// The scroll position of every stop, in pixels. Cars is longer than the screen: its stop is where its hold starts.
+const getStopTops = page => page.locator("[data-stop]").evaluateAll(items => items.map(item => {
+	const { top, height } = item.getBoundingClientRect()
+	return scrollY + top + (item.querySelector(".pinned") ? 0 : (height - innerHeight) / 2)
+}))
+
+const scrollTo = (page, top) => page.evaluate(top => window.scrollTo({ top, behavior: "instant" }), top)
+
+// scrolls and doesn't wait for the shape
+export const jumpTo = async (page, name) => {
 	await waitForLayout(page)
-	await page.locator(`[data-stop="${name}"]`).evaluate(item => {
-		const box = item.getBoundingClientRect()
-		scrollTo({ top: scrollY + box.top + box.height / 2 - innerHeight / 2, behavior: "instant" })
-	})
+	await scrollTo(page, (await getStopTops(page))[names.indexOf(name)])
+}
+
+export const goTo = async (page, name) => {
+	await jumpTo(page, name)
 	await waitForProgress(page, names.indexOf(name))
 }
 
 // also between two stops, for example 1.5
 const scrollToProgress = async (page, progress) => {
 	await waitForLayout(page)
-	await page.locator("[data-stop]").evaluateAll((items, progress) => {
-		const centers = items.map(item => {
-			const box = item.getBoundingClientRect()
-			return scrollY + box.top + box.height / 2
-		})
-		const from = Math.floor(progress)
-		const middle = centers[from] + (centers[from + 1] - centers[from]) * (progress - from)
-		scrollTo({ top: middle - innerHeight / 2, behavior: "instant" })
-	}, progress)
+	const tops = await getStopTops(page)
+	const from = Math.floor(progress)
+	await scrollTo(page, tops[from] + (tops[from + 1] - tops[from]) * (progress - from))
+}
+
+// to a moment of the burnout, from 0 to 1
+export const goToAmount = async (page, amount) => {
+	await waitForLayout(page)
+	await page.locator("#cars").evaluate((section, amount) => {
+		const hold = section.offsetHeight - section.querySelector(".pinned").offsetHeight
+		window.scrollTo({ top: scrollY + section.getBoundingClientRect().top + hold * amount, behavior: "instant" })
+	}, amount)
+	await page.waitForFunction(amount => Math.abs(document.querySelector(".shape").dataset.burnout - amount) < .003, amount)
+	// after a resize the last frame can be of the old size
+	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 }
 
 export const goToProgress = async (page, progress) => {

@@ -1,35 +1,38 @@
+import { CLOUDS } from "./burnout.js"
+import { createRotation, DISTANCE, FOCAL } from "./camera.js"
 import { forms, formsSource } from "./forms.js"
 import { mix } from "./numbers.js"
 import shapeVertex from "./shaders/shape.vertex.glsl?raw"
 import shapeFragment from "./shaders/shape.fragment.glsl?raw"
 import shadowVertex from "./shaders/shadow.vertex.glsl?raw"
 import shadowFragment from "./shaders/shadow.fragment.glsl?raw"
+import smokeVertex from "./shaders/smoke.vertex.glsl?raw"
+import smokeFragment from "./shaders/smoke.fragment.glsl?raw"
 
-// the camera looks straight at the shape from this distance, with a view of 35 degrees
-export const DISTANCE = 6
-const FOCAL = 1 / Math.tan(35 * Math.PI / 360)
 const NEAR = .1
 const FAR = 30
 
 // the green of the page, from 0 to 1
 const ACCENT = { light: [0x3a, 0x64, 0x5c].map(value => value / 255), dark: [0x4f, 0x82, 0x78].map(value => value / 255) }
 
-// half the height of what the camera sees, in the units of the forms
-export const HALF_HEIGHT = DISTANCE / FOCAL
+// the smoke, lighter than the car and darker than the text on a dark page
+const SMOKE = { light: [0xb2, 0xb6, 0xb3].map(value => value / 255), dark: [0xc6, 0xc8, 0xc2].map(value => value / 255) }
 
 // Draws one state of the shape. Returns null without WebGL2, throws when a shader doesn't compile.
 export function createRenderer(canvas, isNarrow) {
 	const gl = canvas.getContext("webgl2", { alpha: true, antialias: true })
 	if (!gl) return null
 
-	const shape = createProgram(gl, shapeVertex.replace("#include forms", formsSource), shapeFragment)
-	let shadow
+	const programs = []
 	try {
-		shadow = createProgram(gl, shadowVertex, shadowFragment)
+		for (const [vertex, fragment] of [
+			[shapeVertex.replace("#include forms", formsSource), shapeFragment], [shadowVertex, shadowFragment], [smokeVertex, smokeFragment]
+		]) programs.push(createProgram(gl, vertex, fragment))
 	} catch (error) {
-		gl.deleteProgram(shape.program)
+		for (const { program } of programs) gl.deleteProgram(program)
 		throw error
 	}
+	const [shape, shadow, smoke] = programs
 	const grid = isNarrow ? createGrid(gl, 240, 130) : createGrid(gl, 320, 180)
 	const quad = createGrid(gl, 1, 1)
 	const texture = gl.createTexture()
@@ -85,13 +88,23 @@ export function createRenderer(canvas, isNarrow) {
 		hasLand = true
 	}
 
-	function draw(state) {
-		const center = [...state.offset, -DISTANCE]
-		const rotation = createRotation(...state.rotation)
+	function clear() {
 		gl.clearColor(0, 0, 0, 0)
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
-		if (state.look.shadow > .01) drawShadow(state, center, rotation)
-		drawShape(state, center, rotation)
+	}
+
+	function draw(state) {
+		const [x, y, z] = state.offset
+		const [lean, turn] = state.rotation
+		// moves the finished picture down the screen, without another view of the shape
+		projection[9] = 2 * state.shift / canvas.clientHeight
+		clear()
+		if (!state.isAway) {
+			// the shadow stays flat on the ground
+			if (state.look.shadow > .01) drawShadow(state, [x, y, z - DISTANCE], createRotation(lean, turn))
+			drawShape(state, [x, y + state.lift * state.scale, z - DISTANCE], createRotation(lean, turn, state.pitch))
+		}
+		if (state.clouds) drawSmoke(state)
 	}
 
 	function drawShadow({ look, from, to, mix: amount, scale, isDark }, center, rotation) {
@@ -148,8 +161,28 @@ export function createRenderer(canvas, isNarrow) {
 		gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0)
 	}
 
+	function drawSmoke({ clouds, ground, pose: { x, y, scale }, time, isDark }) {
+		const { program, uniforms } = smoke
+		gl.useProgram(program)
+		gl.bindVertexArray(quad.vertexArray)
+		gl.enable(gl.BLEND)
+		// the body hides the smoke behind it, the clouds don't hide each other
+		gl.depthMask(false)
+		gl.uniformMatrix4fv(uniforms.uProjection, false, projection)
+		gl.uniformMatrix3fv(uniforms.uGround, false, ground)
+		gl.uniform3fv(uniforms.uOffset, [x, y, -DISTANCE])
+		gl.uniform1f(uniforms.uScale, scale)
+		gl.uniform1f(uniforms.uTime, time)
+		gl.uniform4fv(uniforms["uClouds[0]"], clouds.flatMap(({ place, size }) => [...place, size]))
+		gl.uniform1fv(uniforms["uStrengths[0]"], clouds.map(({ strength }) => strength))
+		gl.uniform3fv(uniforms.uColor, isDark ? SMOKE.dark : SMOKE.light)
+		gl.drawElementsInstanced(gl.TRIANGLES, quad.count, gl.UNSIGNED_INT, 0, CLOUDS)
+		gl.depthMask(true)
+		gl.disable(gl.BLEND)
+	}
+
 	function destroy() {
-		for (const { program } of [shape, shadow]) gl.deleteProgram(program)
+		for (const { program } of programs) gl.deleteProgram(program)
 		for (const { vertexArray, buffers } of [grid, quad]) {
 			gl.deleteVertexArray(vertexArray)
 			for (const buffer of buffers) gl.deleteBuffer(buffer)
@@ -158,7 +191,7 @@ export function createRenderer(canvas, isNarrow) {
 		gl.deleteTexture(landTexture)
 	}
 
-	return { resize, setPicture, setLand, draw, destroy }
+	return { resize, setPicture, setLand, draw, clear, destroy }
 }
 
 function createProgram(gl, vertex, fragment) {
@@ -208,9 +241,4 @@ function createGrid(gl, columns, rows) {
 	gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, buffers[1])
 	gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(indexes), gl.STATIC_DRAW)
 	return { vertexArray, buffers, count: indexes.length }
-}
-
-function createRotation(x, y) {
-	const cosX = Math.cos(x), sinX = Math.sin(x), cosY = Math.cos(y), sinY = Math.sin(y)
-	return [cosY, sinX * sinY, -cosX * sinY, 0, cosX, sinX, sinY, -sinX * cosY, cosX * cosY]
 }

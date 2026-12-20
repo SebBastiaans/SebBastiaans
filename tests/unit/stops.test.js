@@ -60,3 +60,13 @@ test("the globe is there at intro and about and fades out to the other stops", (
 	for (const name of ["work", "stack", "music", "clothing", "cars", "contact"])
 		assert.equal(byName(name).globe, 0)
 })
+
+test("contact is the car without a place of its own", () => {
+	const [cars, contact] = ["cars", "contact"].map(byName)
+	for (const isNarrow of [false, true]) {
+		const stop = getStop(stops.indexOf(contact), isNarrow)
+		assert.equal(stop.form, "car")
+		for (const key of ["at", "size", "fit"]) assert.equal(key in stop, false)
+	}
+	assert.deepEqual(mixStops(cars, contact, .5, "dark"), mixStops(cars, cars, 0, "dark"))
+})

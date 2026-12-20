@@ -68,7 +68,8 @@ a:hover {
 	outline-offset: 4px;
 }
 
-section {
+section,
+.pinned {
 	display: flex;
 	flex-direction: column;
 	align-items: flex-start;
@@ -80,8 +81,17 @@ section {
 	padding-top: 10rem;
 }
 
+/* the part that stays in its place has the padding */
+#cars {
+	padding: 0;
+}
+
+.tyre-marks {
+	display: none;
+}
+
 /* the empty scroll distance in which the shape changes, only when the shape runs */
-html[data-shape="running"] section {
+html[data-shape="running"] :is(section, .pinned) {
 	min-height: 100vh;
 	min-height: 100svh;
 	justify-content: flex-end;
@@ -117,6 +127,39 @@ html[data-shape="running"] section + section {
 	html[data-shape="running"] .project-media {
 		background: light-dark(#dcdeda, #b9bfba);
 		color: #262a29;
+	}
+
+	/* Cars: the text and the marks share one place, and stay there while the car does its burnout. The marks are in the
+	   page but below the canvas, so they lie under the car */
+	html[data-shape="running"] #cars {
+		display: grid;
+		justify-content: stretch;
+	}
+
+	html[data-shape="running"] :is(.pinned, .tyre-marks) {
+		grid-area: 1 / 1;
+		align-self: start;
+		position: sticky;
+		top: 0;
+	}
+
+	html[data-shape="running"] .tyre-marks {
+		z-index: -1;
+		display: block;
+		width: 100%;
+		height: 100vh;
+		height: 100svh;
+		pointer-events: none;
+		fill: none;
+		stroke: light-dark(rgb(38 42 41 / 0.6), rgb(162 168 164 / 0.4));
+		stroke-linejoin: round;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		html[data-shape="running"] #cars {
+			min-height: calc(100vh + 80vh);
+			min-height: calc(100svh + 80vh);
+		}
 	}
 
 	/* Work with the shape: the blob and the four projects share one place, so opening one never changes the height */

@@ -101,15 +101,16 @@ test("stands still with reduced motion", async ({ page }) => {
 test("redraws by itself when the theme changes, also with reduced motion", async ({ page }) => {
 	await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
 	await page.goto("/")
-	await goTo(page, "contact")
-	// a piece of the middle of the sphere, so the color of the page itself can't change it
+	await goTo(page, "clothing")
+	// a piece of the middle of the cloth, so the color of the page itself can't change it
 	const { width, height } = page.viewportSize()
-	const [x, y] = width < 800 ? [width * .5, height * .45] : [width * .7, height * .5]
+	const [x, y] = width < 800 ? [width * .5, height * .38] : [width * .3, height * .5]
 	const readShape = async () => (await page.screenshot({ clip: { x: x - 5, y: y - 5, width: 10, height: 10 } })).toString("base64")
 	const light = await readShape()
 	await page.emulateMedia({ colorScheme: "dark" })
 	await expect.poll(readShape).not.toBe(light)
-	await page.getByRole("button", { name: "Light mode" }).click()
+	// the button is in Contact: a real click would scroll there
+	await page.getByRole("button", { name: "Light mode" }).evaluate(button => button.click())
 	await expect.poll(readShape).toBe(light)
 })
 
@@ -143,7 +144,7 @@ test("works without WebGL2", async ({ page }) => {
 })
 
 // a uniform that is only in the shader that has to fail
-for (const [name, uniform] of [["shape", "uSweep"], ["shadow", "uStrength"]]) {
+for (const [name, uniform] of [["shape", "uSweep"], ["shadow", "uStrength"], ["smoke", "uClouds"]]) {
 	test(`works when the ${name} shader doesn't compile, and says so in the console`, async ({ page }) => {
 		const errors = collectErrors(page)
 		await page.addInitScript(uniform => {

@@ -1,12 +1,10 @@
 import { test, expect } from "@playwright/test"
 import sharp from "sharp"
 import { getStop } from "../../src/shape/stops.js"
+import { createRotation, DISTANCE, HALF_HEIGHT, rotate, toScreen } from "../../src/shape/camera.js"
 import { START_LONGITUDE, UTRECHT } from "../../src/shape/globe.js"
 import { collectErrors, goTo } from "./go-to.js"
 
-const FOCAL = 1 / Math.tan(35 * Math.PI / 360)
-// half the height of what the camera sees at the distance of the shape, as in the renderer
-const HALF_HEIGHT = 6 / FOCAL
 const DEGREES = Math.PI / 180
 const STDEV = 8
 
@@ -26,24 +24,19 @@ const getGlobePlace = (page, index = 0) => {
 
 // where Utrecht is on the screen at the intro, in pixels, with the globe standing still and the mouse away
 const getUtrechtOnScreen = async page => {
-	const { stop, width, height, halfWidth, scale, center: [centerX, centerY] } = getGlobePlace(page)
+	const { stop, width, height, scale, center: [centerX, centerY] } = getGlobePlace(page)
 	const latitude = UTRECHT.latitude * DEGREES
 	const longitude = (UTRECHT.longitude - START_LONGITUDE) * DEGREES
-	const [x, upright, nearer] = [Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude), Math.cos(latitude) * Math.cos(longitude)]
+	const place = [Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude), Math.cos(latitude) * Math.cos(longitude)]
 	// the globe leans, with its north towards the camera
-	const [y, z] = [upright * Math.cos(stop.turn[0]) - nearer * Math.sin(stop.turn[0]), upright * Math.sin(stop.turn[0]) + nearer * Math.cos(stop.turn[0])]
-	// the camera looks from 6 units away at the middle of the shape
-	const depth = 6 - z * scale
-	return {
-		x: (1 + (centerX + x * scale) * FOCAL / (halfWidth / HALF_HEIGHT) / depth) / 2 * width,
-		y: (1 - (centerY + y * scale) * FOCAL / depth) / 2 * height
-	}
+	const [x, y, z] = rotate(createRotation(...stop.turn), place).map(value => value * scale)
+	return toScreen([centerX + x, centerY + y, z], { width, height })
 }
 
 // the circle of the globe on the screen at a stop, in pixels, as the page sees it: a ball in perspective is a bit wider
 const getGlobeOnScreen = (page, index = 0) => {
 	const { stop, width, height, scale } = getGlobePlace(page, index)
-	const radius = scale * 6 / Math.sqrt(36 - scale ** 2)
+	const radius = scale * DISTANCE / Math.sqrt(DISTANCE ** 2 - scale ** 2)
 	return {
 		x: (1 + stop.at[0]) / 2 * width,
 		y: (1 - stop.at[1]) / 2 * height,

@@ -1,7 +1,7 @@
 import { mix } from "./numbers.js"
 
 // What the shape looks like at every stop of the page.
-// Intro, music, clothing, cars and contact come from the prototype. About, work and stack are new.
+// Intro, music, clothing and cars come from the prototype. About, work and stack are new.
 // at: middle of the shape, from -1 to 1 of the screen. fit: the part of the screen width it may fill.
 // globe: from 0 to 1, how much of the globe is drawn on the sphere. Only intro and about have it.
 // A tracked stop takes its place and size from an element in the page, so it has no at, size and fit. It is the element
@@ -33,6 +33,11 @@ export const panel = {
 	form: "panel", turn: [0, 0], follow: 0, color: intro.color, material: [0, 0, 1, 0], shadow: 0, floor: intro.floor, globe: 0
 }
 
+const car = {
+	form: "car", turn: [.2, -.42], follow: 1, color: { light: "#262c2c", dark: "#46504f" }, material: [1, 0, 0, 0],
+	shadow: .5, floor: -.42, globe: 0
+}
+
 export const stops = [
 	intro,
 	{ ...intro, name: "about", at: [-.44, 0], size: .8, fit: .4, passing: {
@@ -53,14 +58,9 @@ export const stops = [
 		name: "clothing", form: "cloth", at: [-.4, 0], size: 1.18, fit: .42, turn: [0, .3], follow: 1,
 		color: { light: "#c9cbc2", dark: "#8f9992" }, material: [0, 1, 0, .4], shadow: 0, floor: -1.5, globe: 0
 	},
-	{
-		name: "cars", form: "car", at: [.08, .14], size: 1.2, fit: .74, turn: [.2, -.42], follow: 1,
-		color: { light: "#262c2c", dark: "#46504f" }, material: [1, 0, 0, 0], shadow: .5, floor: -.42, globe: 0
-	},
-	{
-		name: "contact", form: "sphere", at: [.4, 0], size: .13, fit: .5, turn: [0, 0], follow: 1,
-		color: { light: "#3f6660", dark: "#79aa9f" }, material: [0, 0, 0, .1], shadow: .2, floor: -1.8, globe: 0
-	}
+	{ ...car, name: "cars", at: [.08, .24], size: 1.2, fit: .74 },
+	// no place: the car has left between Cars and Contact, see burnout.js
+	{ ...car, name: "contact" }
 ]
 
 // values that change under 800px, merged over the wide ones
@@ -78,8 +78,7 @@ const narrow = {
 	},
 	music: { at: [0, .3], size: 1, fit: 1.9 },
 	clothing: { at: [0, .24], size: .85, fit: .8 },
-	cars: { at: [0, .24], size: 1.2, fit: .88 },
-	contact: { at: [0, .1], size: .11, fit: .5 }
+	cars: { at: [0, .24], size: 1.2, fit: .88 }
 }
 
 export function getStop(index, isNarrow) {

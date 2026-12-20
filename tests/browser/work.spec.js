@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test"
 import sharp from "sharp"
 import { projects } from "../../src/data/projects.js"
 import { branches, BRANCH_END } from "../../src/shape/branches.js"
+import { toScreen } from "../../src/shape/camera.js"
 import { collectErrors, expectPlainList, goTo, goToProgress, goToProgressWithoutMotion, names } from "./go-to.js"
 
 const WORK = 2
@@ -74,10 +75,8 @@ const recordUniforms = page => page.addInitScript(() => {
 const getEnds = async (page, part = 1) => {
 	const { uOffset: [x, y], uScale } = await page.evaluate(() => window.uniforms)
 	const { width, height } = page.viewportSize()
-	// the camera of renderer.js: 6 away, with a view of 35 degrees
-	const pixels = height / 2 / (6 * Math.tan(17.5 * Math.PI / 180))
 	const reach = BRANCH_END * uScale * part
-	return branches.map(branch => ({ x: width / 2 + (x + branch.x * reach) * pixels, y: height / 2 - (y + branch.y * reach) * pixels }))
+	return branches.map(branch => toScreen([x + branch.x * reach, y + branch.y * reach, 0], { width, height }))
 }
 
 const expectButtonsAtBranches = async page => {
