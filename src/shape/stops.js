@@ -81,9 +81,14 @@ const narrow = {
 	cars: { at: [0, .24], size: 1.2, fit: .88 }
 }
 
-export function getStop(index, isNarrow) {
+// values that change on a very low screen, a small phone on its side: there the smoke would touch the text of Cars
+const low = {
+	cars: { at: [0, .38] }
+}
+
+export function getStop(index, isNarrow, isLow = false) {
 	const stop = stops[index]
-	return isNarrow ? { ...stop, ...narrow[stop.name] } : stop
+	return { ...stop, ...(isNarrow && narrow[stop.name]), ...(isLow && low[stop.name]) }
 }
 
 export function mixStops(a, b, amount, theme) {

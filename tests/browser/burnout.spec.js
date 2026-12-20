@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test"
 import sharp from "sharp"
-import { collectErrors, goTo, goToAmount, jumpTo } from "./go-to.js"
+import { collectErrors, goTo, goToAmount, jumpTo, names } from "./go-to.js"
 
 const CONTACT = 7
 
@@ -43,19 +43,40 @@ const watchDrawing = page => page.addInitScript(() => {
 		const { clientWidth, clientHeight } = document.querySelector(".shape")
 		return { x: (1 + x / w) / 2 * clientWidth, y: (1 - y / w) / 2 * clientHeight }
 	})
-	// the start and the end of both marks on the screen in pixels
+	// the start and the end of both marks on the screen in pixels: the points most to the left and to the right
 	window.getMarks = () => [...document.querySelectorAll(".tyre-marks path")].map(path => {
 		const { left, top } = path.ownerSVGElement.getBoundingClientRect()
-		const toPlace = point => {
-			const { x, y } = point.matrixTransform(path.getCTM())
+		const points = path.getAttribute("d").match(/[\d.-]+ [\d.-]+/g).map(pair => {
+			const { x, y } = new DOMPoint(...pair.split(" ").map(Number)).matrixTransform(path.getCTM())
 			return { x: x + left, y: y + top }
-		}
-		return { start: toPlace(path.getPointAtLength(0)), end: toPlace(path.getPointAtLength(path.getTotalLength())) }
+		}).sort((a, b) => a.x - b.x)
+		return { start: points[0], end: points.at(-1) }
 	})
 	// how far the ends of the marks are from the wheels in pixels
 	window.getGap = () => {
 		const wheels = window.getWheels()
 		return Math.max(...window.getMarks().map(({ end }, index) => Math.hypot(end.x - wheels[index].x, end.y - wheels[index].y)))
+	}
+	// keeps the wheels and the marks of every frame, right after it is drawn, until stopFrames() is called
+	window.recordFrames = () => {
+		const frames = []
+		const channel = new MessageChannel()
+		const next = () => requestAnimationFrame(() => channel.port2.postMessage(null))
+		channel.port1.onmessage = () => {
+			const marks = document.querySelector(".tyre-marks")
+			const isVisible = marks.querySelector("path").getAttribute("d") && marks.style.opacity !== "0"
+			const amount = Number(document.querySelector(".shape").dataset.burnout)
+			if (amount < .84) frames.push({
+				amount, top: document.querySelector(".pinned").getBoundingClientRect().top,
+				y: window.getWheels()[1].y, gap: isVisible ? window.getGap() : null
+			})
+			next()
+		}
+		window.stopFrames = () => {
+			channel.port1.close()
+			return frames
+		}
+		next()
 	}
 })
 
@@ -135,6 +156,129 @@ test("the wheels stay on their marks while the page scrolls fast", async ({ page
 	expect(Math.max(...gaps.slice(1))).toBeLessThan(4)
 })
 
+for (const speed of [600, 1500, 2500]) {
+	test(`the car keeps its place and its marks while the visitor scrolls up at ${speed} pixels per second`, async ({ page }) => {
+		await openPage(page)
+		await goTo(page, "cars")
+		const { width, height } = page.viewportSize()
+		await page.mouse.move(width / 2, height / 2)
+		// first calmly down: where the car is at every moment while the section is in its place
+		await page.evaluate(() => window.recordFrames())
+		for (let amount = .01; amount < .995; amount += .01) {
+			await page.evaluate(amount => {
+				const section = document.querySelector("#cars")
+				const hold = section.offsetHeight - document.querySelector(".pinned").offsetHeight
+				scrollTo({ top: section.getBoundingClientRect().top + scrollY + amount * hold, behavior: "instant" })
+			}, amount)
+			await page.waitForTimeout(30)
+		}
+		await goToAmount(page, 1)
+		const calm = await page.evaluate(() => window.stopFrames())
+		await page.evaluate(() => window.recordFrames())
+		const step = speed * .03
+		for (let left = height * 1.3; left > 0; left -= step) {
+			await page.mouse.wheel(0, -step)
+			await page.waitForTimeout(30)
+		}
+		await waitForAmount(page, 0)
+		const frames = (await page.evaluate(() => window.stopFrames())).filter(({ amount }) => amount > 0)
+		expect(frames.length).toBeGreaterThan(5)
+		const marked = frames.filter(({ gap }) => gap !== null)
+		expect(marked.length).toBeGreaterThan(2)
+		expect(Math.max(...marked.map(({ gap }) => gap))).toBeLessThan(4)
+		// the same place as then at the same moment, and above the screen it goes with the page
+		const distances = frames.map(({ amount, top, y }) => {
+			const index = Math.max(1, calm.findIndex(frame => frame.amount >= amount))
+			const [before, after] = [calm[index - 1], calm[index]]
+			const part = (amount - before.amount) / (after.amount - before.amount || 1)
+			return Math.abs(y - Math.min(0, top) - before.y - part * (after.y - before.y))
+		})
+		expect(Math.max(...distances)).toBeLessThan(4)
+	})
+}
+
+test("the car stays on its marks with the mouse in a corner", async ({ page }) => {
+	await openPage(page)
+	for (const amount of [.03, .05, .08, .13, .2]) {
+		// the mouse still has its effect before the burnout
+		await goTo(page, "cars")
+		await page.mouse.move(5, 5)
+		await goToAmount(page, amount)
+		await page.evaluate(() => window.recordFrames())
+		await page.waitForTimeout(500)
+		const gaps = (await page.evaluate(() => window.stopFrames())).map(({ gap }) => gap).filter(gap => gap !== null)
+		expect(Math.max(0, ...gaps), `at ${amount}`).toBeLessThan(4)
+	}
+	expect((await getPaths(page)).every(Boolean)).toBe(true)
+})
+
+test("keeps the moment of the burnout when the visitor turns the phone", async ({ page }) => {
+	await openPage(page)
+	const { width, height } = page.viewportSize()
+	for (const amount of [.3, .7]) {
+		await goToAmount(page, amount)
+		for (const size of [{ width: height, height: width }, { width, height }]) {
+			await page.setViewportSize(size)
+			await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+			await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+			expect(Math.abs(await page.locator(".shape").getAttribute("data-burnout") - amount), JSON.stringify(size)).toBeLessThan(.02)
+			expect(await page.evaluate(() => window.getGap())).toBeLessThan(4)
+		}
+	}
+})
+
+test("doesn't hold text that is higher than the screen", async ({ page }, testInfo) => {
+	test.skip(testInfo.project.name !== "narrow", "sets its own size")
+	await page.setViewportSize({ width: 390, height: 600 })
+	await openPage(page)
+	await page.addStyleTag({ content: "html { font-size: 200% }" })
+	await goTo(page, "cars")
+	const measure = () => page.locator("#cars").evaluate(section => {
+		const pinned = section.querySelector(".pinned")
+		return { height: pinned.offsetHeight, hold: section.offsetHeight - pinned.offsetHeight, top: pinned.getBoundingClientRect().top }
+	})
+	const before = await measure()
+	expect(before.height).toBeGreaterThan(600)
+	expect(before.hold).toBe(0)
+	// the car leaves with the text, on its marks
+	await page.evaluate(() => scrollBy({ top: 150, behavior: "instant" }))
+	// half of the height of the screen is the whole burnout
+	await page.waitForFunction(() => Math.abs(document.querySelector(".shape").dataset.burnout - .5) < .01)
+	expect(before.top - (await measure()).top).toBeCloseTo(150, 0)
+	expect(await page.evaluate(() => window.getGap())).toBeLessThan(4)
+	await goTo(page, "contact")
+	await waitForAmount(page, 1)
+	await expectCompleteMarks(page)
+	expect(await drawsInSecond(page)).toBe(0)
+	// and it holds again when there is room
+	await page.addStyleTag({ content: "html { font-size: 100% !important }" })
+	await expect.poll(async () => (await measure()).hold).toBeGreaterThan(400)
+})
+
+test.describe("on a phone", () => {
+	test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 2 })
+	for (const name of ["intro", "music", "cars"]) {
+		test(`draws the shape in its real proportions after turning there and back at ${name}`, async ({ page }, testInfo) => {
+			test.skip(testInfo.project.name !== "narrow", "sets its own size")
+			await openPage(page)
+			await goTo(page, name)
+			if (name === "cars") await goToAmount(page, .6)
+			for (const size of [{ width: 844, height: 390 }, { width: 390, height: 844 }]) {
+				await page.setViewportSize(size)
+				// the canvas gets the size of its box, also when that box changes after the resize
+				await expect.poll(() => page.locator(".shape").evaluate(canvas => {
+					const [across, down] = [canvas.width / canvas.clientWidth, canvas.height / canvas.clientHeight]
+					return [canvas.clientWidth, Math.abs(across - down) < .01]
+				})).toEqual([size.width, true])
+				expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width)
+				const progress = Number(await page.locator(".shape").getAttribute("data-progress"))
+				if (name === "cars") expect(progress).toBeGreaterThan(names.indexOf("cars"))
+			}
+			if (name === "cars") await page.waitForFunction(() => Math.abs(document.querySelector(".shape").dataset.burnout - .6) < .02)
+		})
+	}
+})
+
 test("the marks reach the edge of the screen and scroll along with the page", async ({ page }) => {
 	await openPage(page)
 	await goToAmount(page, 1)
@@ -149,7 +293,7 @@ test("the marks reach the edge of the screen and scroll along with the page", as
 	expect(await getPaths(page)).toEqual(paths)
 })
 
-for (const [width, height] of [[1440, 900], [1920, 1080], [1280, 600], [844, 390], [820, 1180], [390, 844]]) {
+for (const [width, height] of [[1440, 900], [1920, 1080], [1280, 600], [844, 390], [820, 1180], [390, 844], [568, 320]]) {
 	test(`the car, the smoke and the marks touch no text at ${width} × ${height}`, async ({ page }, testInfo) => {
 		test.skip(testInfo.project.name !== "wide", "sets its own sizes")
 		await page.setViewportSize({ width, height })

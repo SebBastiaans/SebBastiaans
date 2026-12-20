@@ -139,8 +139,13 @@ html[data-shape="running"] section + section {
 	html[data-shape="running"] :is(.pinned, .tyre-marks) {
 		grid-area: 1 / 1;
 		align-self: start;
-		position: sticky;
+		position: relative;
 		top: 0;
+	}
+
+	/* data-tall: text that is higher than the screen has to scroll */
+	html[data-shape="running"] #cars:not([data-tall]) :is(.pinned, .tyre-marks) {
+		position: sticky;
 	}
 
 	html[data-shape="running"] .tyre-marks {
@@ -149,14 +154,14 @@ html[data-shape="running"] section + section {
 		width: 100%;
 		height: 100vh;
 		height: 100svh;
+		left: 0;
 		pointer-events: none;
-		fill: none;
-		stroke: light-dark(rgb(38 42 41 / 0.6), rgb(162 168 164 / 0.4));
-		stroke-linejoin: round;
+		/* on a dark page black rubber can't be seen */
+		color: light-dark(#262a29, #7d8380);
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		html[data-shape="running"] #cars {
+		html[data-shape="running"] #cars:not([data-tall]) {
 			min-height: calc(100vh + 80vh);
 			min-height: calc(100svh + 80vh);
 		}

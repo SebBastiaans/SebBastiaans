@@ -1,4 +1,4 @@
-import { DISTANCE } from "./camera.js"
+import { createRotation, DISTANCE, rotate } from "./camera.js"
 import { clamp, mix } from "./numbers.js"
 import { findPart } from "./scroll.js"
 import { stops } from "./stops.js"
@@ -6,7 +6,7 @@ import { stops } from "./stops.js"
 // How the car leaves between Cars and Contact, in plain numbers. amount: 0 is the car at its stop, 1 is nothing left.
 // Places are on the ground around the stop of the car, in the units of the forms: x to the right, y up, z to the camera.
 
-const { turn: [, STOP_TURN], floor: FLOOR } = stops.find(({ name }) => name === "cars")
+const { turn: [STOP_LEAN, STOP_TURN], floor: FLOOR } = stops.find(({ name }) => name === "cars")
 
 // The car of car.glsl. Another car only needs other numbers here.
 // half its length, the places of its axles from back to front, how far a tyre is from the middle line, how wide it is
@@ -16,20 +16,27 @@ const FRONT_AXLE = (.8 - .5) * 2 * HALF_LENGTH
 const WHEEL_SIDE = .6
 export const TYRE_WIDTH = .24
 
-// the moments of the burnout: the car leaves, its swing has died out, it is off the screen
+// the moments of the burnout: the mouse has no effect anymore, the car is sideways and its wheels spin and leave marks, it
+// leaves, its swing has died out, it is off the screen
+const LOOSE = .1
+const SPINS = .14
 const LEAVES = .4
 const STRAIGHT = .55
 const AWAY = .85
 
-// how far the back swings to each side and how far the car tilts, in radians
-const SWING = .1
+// How far the back swings to each side and how far the car tilts, in radians. The whole car also slides along with the
+// swing: with only a turn the wheels would go forward in jerks, and that shows in the marks.
+const SWING = .065
+const SLIDE = .09
+// How far the car creeps forward on its spinning wheels: without that the swing would be a blot on the ground. It goes on
+// until the drive is faster.
+const CREEP = .7
+const CREEPS_UNTIL = .46
 const DIP = .035
 const LEAN = .05
 // the body trembles while the wheels spin: how far, and how fast in radians per second
 const TREMBLE = .006
 const TREMBLE_SPEED = 70
-// how often the back swings before the car leaves
-const SWINGS = 2.5
 
 const MOST_MOMENTS = 48
 
@@ -50,14 +57,13 @@ export function getAmount(part, distance, hold) {
 // All turns are in radians. smoke: from 0 to 1.
 export function getBurnout(amount) {
 	const drive = clamp((amount - LEAVES) / (AWAY - LEAVES), 0, 1)
-	const isSpinning = amount < LEAVES
-	// the last swing is slower, it makes the wave at the start of the marks
-	const phase = isSpinning ? (amount / LEAVES - 1) * SWINGS * 2 * Math.PI : findPart(amount, [LEAVES, STRAIGHT]) * Math.PI * .75
-	const strength = findPart(amount, [0, .12]) * (1 - findPart(amount, [LEAVES, STRAIGHT]))
+	// once to both sides before the car leaves, and that goes on while it dies out
+	const phase = (amount - SPINS) / (LEAVES - SPINS) * 2 * Math.PI
+	const strength = findPart(amount, [SPINS, SPINS + .1]) * (1 - findPart(amount, [LEAVES, STRAIGHT]))
 	return {
 		travel: drive ** 1.7,
-		turn: mix(STOP_TURN, 0, findPart(amount, [0, LEAVES * .8])),
-		swing: SWING * strength * Math.cos(phase),
+		turn: mix(STOP_TURN, 0, findPart(amount, [0, SPINS])),
+		swing: SWING * strength * Math.sin(phase),
 		dip: DIP * findPart(amount, [0, .1]) * (1 - findPart(amount, [LEAVES, AWAY])),
 		lean: LEAN * findPart(amount, [LEAVES, STRAIGHT]),
 		smoke: findPart(amount, [0, LEAVES]) * (1 - findPart(amount, [AWAY, 1]))
@@ -73,21 +79,22 @@ const [STOP_X, STOP_Z] = spin(BACK_AXLE, 0, STOP_TURN)
 
 // The middle of the car on the ground, and its turn. The car turns around its back axle, so the back wheels spin on the
 // spot, and swings around its front axle. reach: how far the car drives, see getReach().
-function getGround({ travel, turn, swing }, reach) {
+function getGround(amount, reach) {
+	const { travel, turn, swing } = getBurnout(amount)
+	const creep = CREEP * clamp((amount - SPINS) / (CREEPS_UNTIL - SPINS), 0, 1)
 	const [frontX, frontZ] = spin(AXLES, 0, turn)
 	const [middleX, middleZ] = spin(-FRONT_AXLE, 0, turn + swing)
-	return { x: STOP_X + frontX + middleX + travel * reach, z: STOP_Z + frontZ + middleZ, turn: turn + swing }
+	return { x: STOP_X + frontX + middleX + creep + travel * reach, z: STOP_Z + frontZ + middleZ + SLIDE * swing / SWING, turn: turn + swing }
 }
 
 // The way the car stands: its place on the ground and its turns. lift: how far its middle goes up.
 export function getStance(amount, reach, time) {
-	const burnout = getBurnout(amount)
-	const { travel, dip, lean, smoke } = burnout
+	const { travel, turn, swing, dip, lean, smoke } = getBurnout(amount)
 	const tremble = Math.sin(time * TREMBLE_SPEED) * TREMBLE * smoke * (1 - travel)
 	return {
-		...getGround(burnout, reach),
+		...getGround(amount, reach),
 		// what is added to the turn of the stop
-		extraTurn: burnout.turn + burnout.swing - STOP_TURN,
+		extraTurn: turn + swing - STOP_TURN,
 		pitch: dip + lean + tremble,
 		// the front wheels stay on the ground when the back dips, the back wheels when the nose goes up
 		lift: -FRONT_AXLE * dip - BACK_AXLE * lean,
@@ -97,7 +104,7 @@ export function getStance(amount, reach, time) {
 
 // the places of the back wheels on the ground: the far one and the near one
 export function getBackWheels(amount, reach = 5) {
-	const { x, z, turn } = getGround(getBurnout(amount), reach)
+	const { x, z, turn } = getGround(amount, reach)
 	return [-WHEEL_SIDE, WHEEL_SIDE].map(side => {
 		const [wheelX, wheelZ] = spin(BACK_AXLE, side, turn)
 		return [x + wheelX, FLOOR, z + wheelZ]
@@ -112,13 +119,18 @@ export function getReach({ x, scale }, halfWidth) {
 	return (farHalfWidth - x) / scale + HALF_LENGTH * 1.25
 }
 
-// The moments that the marks go through, from 0 to this amount. They stay the same while the marks grow, so what is on
-// the ground doesn't move. After the wave the marks are straight and need only their end.
+// The moments that the marks go through, from where the wheels start to spin to this amount. They stay the same while the
+// marks grow, so what is on the ground doesn't move. After the wave the marks are straight and need only their end.
 export function getMarkMoments(amount) {
-	if (amount <= 0) return []
+	if (amount <= SPINS) return []
 	const count = MOST_MOMENTS - 2
-	const moments = Array.from({ length: count + 1 }, (_, index) => index / count * STRAIGHT)
+	const moments = Array.from({ length: count + 1 }, (_, index) => mix(SPINS, STRAIGHT, index / count))
 	return [...moments.filter(moment => moment < amount), amount]
+}
+
+// how wide a mark is at that moment, as a part of the tyre: it starts thin, and is widest where the wheels spin
+export function getMarkWidth(amount) {
+	return Math.sqrt(clamp((amount - SPINS) / .07, 0, 1)) * mix(1.15, .9, findPart(amount, [LEAVES, STRAIGHT]))
 }
 
 const random = seed => {
@@ -149,4 +161,19 @@ export function getClouds(amount, time, reach) {
 			strength: smoke * findPart(life, [0, .06]) * (1 - life) ** 1.2
 		}
 	})
+}
+
+// Everything the burnout does with the shape, for its pose at the stop of Cars. At 0 that is nothing.
+// halfWidth: half of what the camera sees, in the units of the forms.
+export function getCar(amount, pose, halfWidth, time) {
+	const reach = getReach(pose, halfWidth)
+	const { x, z, ...stance } = getStance(amount, reach, time)
+	const ground = createRotation(STOP_LEAN, 0)
+	return {
+		...stance, pose, reach, ground,
+		move: rotate(ground, [x, 0, z]).map(value => value * pose.scale),
+		// the marks don't follow the mouse, so before they start the car doesn't either
+		follow: 1 - findPart(amount, [0, LOOSE]),
+		clouds: amount > 0 ? getClouds(amount, time, reach) : null
+	}
 }

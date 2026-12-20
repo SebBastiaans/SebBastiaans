@@ -41,11 +41,15 @@ const scrollToProgress = async (page, progress) => {
 // to a moment of the burnout, from 0 to 1
 export const goToAmount = async (page, amount) => {
 	await waitForLayout(page)
-	await page.locator("#cars").evaluate((section, amount) => {
+	const hold = await page.locator("#cars").evaluate((section, amount) => {
 		const hold = section.offsetHeight - section.querySelector(".pinned").offsetHeight
 		window.scrollTo({ top: scrollY + section.getBoundingClientRect().top + hold * amount, behavior: "instant" })
+		return hold
 	}, amount)
-	await page.waitForFunction(amount => Math.abs(document.querySelector(".shape").dataset.burnout - amount) < .003, amount)
+	// the page rests on whole pixels
+	const margin = Math.max(.003, 1.5 / hold)
+	await page.waitForFunction(([amount, margin]) =>
+		Math.abs(document.querySelector(".shape").dataset.burnout - amount) < margin, [amount, margin])
 	// after a resize the last frame can be of the old size
 	await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
 }

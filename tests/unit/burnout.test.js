@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { CLOUDS, getAmount, getBackWheels, getBurnout, getClouds, getMarkMoments, getReach, getStance } from "../../src/shape/burnout.js"
+import { CLOUDS, getAmount, getBackWheels, getBurnout, getCar, getClouds, getMarkMoments, getMarkWidth, getReach, getStance } from "../../src/shape/burnout.js"
 import { createRotation, HALF_HEIGHT, rotate, toScreen } from "../../src/shape/camera.js"
 import { stops } from "../../src/shape/stops.js"
 
@@ -27,7 +27,7 @@ test("the car is exactly sideways when it leaves, and its swing dies out in the 
 	for (const amount of steps.filter(amount => amount >= .4)) assert.ok(Math.abs(getBurnout(amount).turn) < 1e-9)
 	for (const amount of steps.filter(amount => amount >= .55)) assert.ok(Math.abs(getBurnout(amount).swing) < 1e-9)
 	const swings = steps.filter(amount => amount < .4).map(amount => getBurnout(amount).swing)
-	assert.ok(Math.max(...swings) > .05 && Math.min(...swings) < -.05, "to both sides")
+	assert.ok(Math.max(...swings) > .04 && Math.min(...swings) < -.04, "to both sides")
 })
 
 test("the back goes down in the burnout, the nose goes up in the drive", () => {
@@ -48,7 +48,8 @@ test("the back wheels stay under the car up to .4, and only go to the right afte
 		const [x, y] = getBackWheels(amount, reach)[side]
 		assert.equal(y, cars.floor)
 		if (amount <= .4) assert.ok(Math.abs(x) < 1.95)
-		else assert.ok(x >= getBackWheels(Math.max(.4, amount - .002), reach)[side][0] - 1e-9, `${x} at ${amount}`)
+		// from where the marks start, so a mark never lies over itself
+		if (amount > .14 && amount <= .85) assert.ok(x > getBackWheels(Math.max(.14, amount - .002), reach)[side][0], `${x} at ${amount}`)
 	}
 })
 
@@ -66,11 +67,11 @@ test("the amount runs from 0 to 1 over the hold and stays there", () => {
 })
 
 test("the marks have at most 48 moments, which stay the same while the marks grow", () => {
-	assert.deepEqual(getMarkMoments(0), [])
-	for (const amount of steps.slice(1)) {
+	assert.deepEqual(getMarkMoments(.14), [])
+	for (const amount of steps.filter(amount => amount > .14)) {
 		const moments = getMarkMoments(amount)
 		assert.ok(moments.length <= 48)
-		assert.equal(moments[0], 0)
+		assert.equal(moments[0], .14)
 		assert.equal(moments.at(-1), amount)
 		assert.deepEqual(moments.slice(0, -1), getMarkMoments(1).slice(0, moments.length - 1))
 	}
@@ -101,4 +102,20 @@ test("the clouds start small at the back wheels, and never go below the ground",
 		assert.ok(Math.min(...distances) < .5)
 	}
 	assert.notDeepEqual(getClouds(.3, 1), getClouds(.3, 1.1))
+})
+
+test("a mark starts thin and is widest where the wheels spin", () => {
+	assert.equal(getMarkWidth(.14), 0)
+	assert.ok(getMarkWidth(.16) < getMarkWidth(.22))
+	assert.ok(getMarkWidth(.3) > getMarkWidth(.7))
+})
+
+test("the car at its stop follows the mouse, and doesn't anymore when its marks start", () => {
+	const pose = { x: .2, y: .4, scale: 1.1 }
+	const atStop = getCar(0, pose, 3, 2)
+	assert.equal(atStop.follow, 1)
+	assert.equal(atStop.clouds, null)
+	assert.ok(atStop.move.every(value => Math.abs(value) < 1e-9))
+	assert.equal(getCar(.14, pose, 3, 2).follow, 0)
+	assert.equal(getCar(.14, pose, 3, 2).clouds.length, CLOUDS)
 })
