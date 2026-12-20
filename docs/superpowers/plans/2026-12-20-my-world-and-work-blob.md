@@ -246,7 +246,7 @@ test("opens and closes at once without motion", () => {
 
 **Interfaces:**
 - Produces in `burnout.js`: `getBurnout(amount) -> { travel, turn, dip, lean, swing, smoke }`, all numbers; `getBackWheels(amount) -> [[x, y, z], [x, y, z]]`, the places on the ground, in the units of the form. `amount` is 0 to 1.
-- Produces markup: `<svg class="tyre-marks" aria-hidden="true">` with two paths, in the empty space between Cars and Contact, hidden until the shape runs.
+- Produces markup: `<svg class="tyre-marks" aria-hidden="true">` with two paths, inside the Cars section, on the ground under the car and above the text of Cars, hidden until the shape runs.
 - Produces `canvas.dataset.burnout`, the amount, for tests.
 
 **The steps of `amount`:** 0 to .4 burnout: `travel` 0, the back dips and swings, the turn of the car goes from its place at the stop to exactly sideways, `smoke` to 1. From .4 to .85 off: `travel` speeds up from 0 (ease in) until the car is completely right of the screen at .85, it leans back, the swing dies out in the first third. From .85 to 1 gone: `smoke` to 0.
@@ -255,7 +255,7 @@ test("opens and closes at once without motion", () => {
 
 - [ ] **Step 2: Run `npm test`.** Expected: FAIL.
 
-- [ ] **Step 3: Fix the car to the page.** The marks lie on a line in the empty space below the Cars section, below its text. The car rests at its place on the screen like now, until that line reaches the ground under its wheels. From there it moves along with the page, so it never slides over its own marks. `amount` runs linearly from that moment until the line is at 15% of the height of the screen, calculated from the measured page, and follows the smoothed progress. Give Contact so much space above it (start with `120vh`) that this is at least 60vh of scrolling. The stop `contact` gets the form `car` and no place of its own.
+- [ ] **Step 3: Hold the Cars section.** While the shape runs, the Cars section stays in place with `position: sticky` for `80vh` of scrolling, and `amount` runs from 0 to 1 over that distance. So the car really stays where it is and the text never passes it. The stop `cars` is measured at the start of the hold. After the hold the section scrolls away as one piece, with the marks in it. `amount` follows the smoothed progress, the place of everything in the page follows the real scroll. With reduced motion there is no hold. The stop `contact` gets the form `car` and no place of its own.
 
 - [ ] **Step 4: Draw the marks.** Each frame in which `amount` changes, both paths are built from at most 48 moments of `getBackWheels`, from 0 to the current `amount`, projected to pixels of the page with the same camera as the renderer. So they always start under the back wheels and end under them, or at the edge of the screen. Dark, half transparent, as wide as a tyre, readable in both themes. They never make the page scroll sideways.
 
