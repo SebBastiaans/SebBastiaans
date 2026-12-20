@@ -1,11 +1,25 @@
 ---
 import Page from "../layouts/Page.astro"
-import ThemeToggle from "../components/ThemeToggle.astro"
+import Header from "../components/Header.astro"
+import Intro from "../components/Intro.astro"
+import About from "../components/About.astro"
+import Work from "../components/Work.astro"
+import TechStack from "../components/TechStack.astro"
+import Music from "../components/Music.astro"
+import Interest from "../components/Interest.astro"
+import Contact from "../components/Contact.astro"
 ---
 
 <Page title="Portfolio of Seb Bastiaans" description="Portfolio of Seb Bastiaans, front-end developer: school and personal projects, biography and contact.">
+	<Header />
 	<main>
-		<h1>Seb Bastiaans</h1>
-		<ThemeToggle />
+		<Intro />
+		<About />
+		<Work />
+		<TechStack />
+		<Music />
+		<Interest id="clothing" title="Clothing" class="middle right" text="I express myself in what I wear. My outfit tells you my mood." />
+		<Interest id="cars" title="Cars" text="The first word I could say as a kid was “auto”, Dutch for car. It's the looks, the sound and the feeling." />
+		<Contact />
 	</main>
 </Page>

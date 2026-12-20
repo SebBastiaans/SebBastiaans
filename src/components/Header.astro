@@ -1,0 +1,33 @@
+<header>
+	<a href="#intro">Seb Bastiaans</a>
+	<nav aria-label="Main">
+		<a href="#work">Work</a>
+		<a href="#music">Interests</a>
+		<a href="#contact">Contact</a>
+	</nav>
+</header>
+
+<style>
+	/* absolute: it scrolls away with the page, so text never slides underneath it */
+	header {
+		position: absolute;
+		z-index: 1;
+		inset: 0 0 auto;
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		padding: 1rem var(--page-padding);
+	}
+
+	nav {
+		display: flex;
+		gap: 0.5rem 1.5rem;
+	}
+
+	a {
+		min-height: 2.75rem;
+		display: inline-flex;
+		align-items: center;
+		text-decoration: none;
+	}
+</style>

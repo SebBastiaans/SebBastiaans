@@ -31,5 +31,60 @@ test.describe("without JavaScript", () => {
 		await page.goto("/")
 		await expect(page.getByRole("heading", { level: 1, name: "Seb Bastiaans" })).toBeVisible()
 		await expect(page.getByRole("button")).toHaveCount(0)
+		await expect(page.locator(".project-media img")).toHaveCount(8)
+		for (const image of await page.locator(".project-media img").all()) await expect(image).toBeVisible()
+		await expect(page.locator(".project").getByRole("link", { name: /GitHub/ })).toHaveCount(8)
 	})
+})
+
+test("shows all work and interests", async ({ page }) => {
+	await page.goto("/")
+	await expect(page.locator(".project")).toHaveCount(8)
+	for (const name of ["About", "Work", "Tech stack", "Music", "Clothing", "Cars", "Contact"])
+		await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible()
+	expect(await page.locator("[data-stop]").evaluateAll(all => all.map(item => item.dataset.stop))).toEqual(
+		["intro", "about", "work-first", "work-last", "stack", "music", "clothing", "cars", "contact"])
+})
+
+test("never scrolls sideways", async ({ page }) => {
+	await page.goto("/")
+	expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
+})
+
+test("the work stops are the media of the first and last project", async ({ page }) => {
+	await page.goto("/")
+	await expect(page.locator(".project").first().locator(".project-media")).toHaveAttribute("data-stop", "work-first")
+	await expect(page.locator(".project").last().locator(".project-media")).toHaveAttribute("data-stop", "work-last")
+})
+
+test("the contact links and the theme toggle are in Contact", async ({ page }) => {
+	await page.goto("/")
+	const contact = page.locator("#contact")
+	for (const name of ["Instagram", "GitHub", "LinkedIn", "WhatsApp"])
+		await expect(contact.getByRole("link", { name })).toBeVisible()
+	await expect(contact.getByRole("button", { name: /mode$/ })).toBeVisible()
+})
+
+test("the pause button stops and starts the videos", async ({ page }) => {
+	await page.goto("/")
+	const toggle = page.getByRole("button", { name: /videos$/ })
+	await expect(toggle).toBeVisible()
+	await expect(toggle).toHaveText("Pause videos")
+	await toggle.click()
+	await expect(toggle).toHaveText("Play videos")
+})
+
+test("videos start paused with reduced motion", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await page.goto("/")
+	await expect(page.getByRole("button", { name: /videos$/ })).toHaveText("Play videos")
+})
+
+test("the song controls exist only with a song, and the play button stays hidden", async ({ page }) => {
+	await page.goto("/")
+	const hasAudio = await page.locator("#music audio").count()
+	// the song is looked up at build time, without internet the page builds without it
+	expect(await page.locator("#music .play").count()).toBe(hasAudio)
+	expect(await page.locator("#music a[href*='music.apple.com']").count()).toBe(hasAudio)
+	if (hasAudio) await expect(page.locator("#music .play")).toBeHidden()
 })

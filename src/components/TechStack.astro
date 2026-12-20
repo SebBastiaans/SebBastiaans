@@ -1,0 +1,50 @@
+---
+import { techniques, levelLabels } from "../data/techniques.js"
+
+const groups = [3, 2, 1].map(level => {
+	const label = levelLabels[level]
+	return { title: label[0].toUpperCase() + label.slice(1), names: techniques.filter(technique => technique.level === level).map(({ name }) => name) }
+})
+---
+
+<section id="stack">
+	<h2>Tech stack</h2>
+	<!-- the shape is pulled flat into this line -->
+	<hr data-stop="stack" />
+	{
+		groups.map(({ title, names }) => (
+			<div class="group">
+				<h3>{title}</h3>
+				<ul>{names.map(name => <li>{name}</li>)}</ul>
+			</div>
+		))
+	}
+</section>
+
+<style>
+	hr {
+		width: 100%;
+		margin: 1rem 0;
+		border: 0;
+		border-top: 1px solid var(--color-soft);
+	}
+
+	.group {
+		display: grid;
+		gap: 0.5rem;
+		max-width: 40rem;
+	}
+
+	.group + .group {
+		margin-top: 1.5rem;
+	}
+
+	ul {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 1.5rem;
+		padding: 0;
+		list-style: none;
+		color: var(--color-soft);
+	}
+</style>

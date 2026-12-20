@@ -1,0 +1,30 @@
+// level: 3 = masters it well, 2 = reasonably, 1 = basics
+export const techniques = [
+	{ name: "HTML", level: 3 },
+	{ name: "CSS", level: 3 },
+	{ name: "GitHub", level: 3 },
+	{ name: "JavaScript", level: 2 },
+	{ name: "SvelteKit", level: 2 },
+	{ name: "React", level: 1 },
+	{ name: "Svelte", level: 2 },
+	{ name: "Node.js", level: 2 },
+	{ name: "Express.js", level: 2 },
+	{ name: "REST API's", level: 2 },
+	{ name: "Next.js", level: 1 },
+	{ name: "JSON", level: 2 },
+	{ name: "Adobe Illustrator", level: 2 },
+	{ name: "Liquid", level: 2 },
+	{ name: "11ty", level: 1 },
+	{ name: "Figma", level: 2 },
+	{ name: "Claude", level: 2 },
+	{ name: "Lovable", level: 2 },
+	{ name: "Notion", level: 2 },
+	{ name: "Shopify", level: 2 },
+	{ name: "VS Code", level: 2 },
+	{ name: "Git", level: 1 },
+	{ name: "GSAP", level: 1 },
+	{ name: "Nunjucks", level: 1 },
+	{ name: "Framer", level: 1 },
+]
+
+export const levelLabels = { 3: "masters it well", 2: "reasonably", 1: "basics" }

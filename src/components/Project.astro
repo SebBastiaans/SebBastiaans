@@ -1,0 +1,90 @@
+---
+import { Picture } from "astro:assets"
+
+const { project, stop, eager } = Astro.props
+const { title, description, live, github, image, video, category } = project
+
+// the images and videos are found by the file name in the data
+const images = import.meta.glob("../assets/pics/*", { eager: true, import: "default" })
+const videos = import.meta.glob("../assets/videos/*", { eager: true, query: "?url", import: "default" })
+---
+
+<li class="project">
+	<!-- stop: the shape lands on this element at the first and the last project -->
+	<div class="project-media" data-stop={stop}>
+		<Picture
+			src={images[`../assets/pics/${image}`]}
+			alt={`Screenshot of ${title}`}
+			formats={["avif", "webp"]}
+			widths={[640, 1080, 1600, 2400]}
+			sizes="(min-width: 75rem) 70rem, 100vw"
+			loading={eager ? "eager" : "lazy"}
+		/>
+		{
+			// lies on top of the image, which stays visible without JavaScript and while the video loads
+			// decorative like the image: no controls, the title is the link
+			video && <video src={videos[`../assets/videos/${video}`]} muted loop playsinline preload="none" aria-hidden="true" tabindex="-1" />
+		}
+	</div>
+	<div class="project-text">
+		<h3><a href={live ?? github} target="_blank" rel="noopener">{title}</a></h3>
+		<p>{description}</p>
+		<p class="project-links">
+			<span class="project-category">{category === "school" ? "School" : "Personal"}</span>
+			<a href={github} target="_blank" rel="noopener" aria-label={`GitHub repository of ${title}`}>GitHub</a>
+		</p>
+	</div>
+</li>
+
+<style>
+	.project {
+		display: grid;
+		gap: 1.25rem;
+	}
+
+	.project-media {
+		display: grid;
+		width: min(100%, 70rem);
+	}
+
+	/* image and video share one cell */
+	.project-media :global(picture),
+	.project-media video {
+		grid-area: 1 / 1;
+	}
+
+	.project-media video {
+		width: 100%;
+		height: 100%;
+		object-fit: cover;
+	}
+
+	.project-media :global(img) {
+		display: block;
+		width: 100%;
+		height: auto;
+	}
+
+	.project-text {
+		display: grid;
+		gap: 0.5rem;
+		justify-items: start;
+	}
+
+	h3 {
+		font-weight: 500;
+		font-size: inherit;
+	}
+
+	.project-links {
+		display: flex;
+		align-items: center;
+		gap: 1.5rem;
+	}
+
+	a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+	}
+</style>

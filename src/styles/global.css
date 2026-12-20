@@ -49,7 +49,56 @@ body {
 
 main {
 	position: relative;
-	padding: 4rem var(--page-padding);
+}
+
+a {
+	color: inherit;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.25em;
+}
+
+a:hover {
+	color: var(--color-accent);
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-accent);
+	outline-offset: 4px;
+}
+
+section {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1rem;
+	padding: 6rem var(--page-padding) clamp(2rem, 8vh, 5rem);
+}
+
+#intro {
+	min-height: 100vh;
+	min-height: 100svh;
+	justify-content: flex-end;
+}
+
+/* the empty scroll distance in which the shape changes, only when the shape runs */
+html[data-shape="running"] section {
+	min-height: 100vh;
+	min-height: 100svh;
+	justify-content: flex-end;
+}
+
+html[data-shape="running"] section + section {
+	margin-top: 70vh;
+}
+
+@media (width >= 800px) {
+	html[data-shape="running"] .middle {
+		justify-content: center;
+	}
+
+	.right {
+		padding-left: 56%;
+	}
 }
 
 h1,

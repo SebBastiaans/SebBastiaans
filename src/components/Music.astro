@@ -1,0 +1,32 @@
+---
+import Interest from "./Interest.astro"
+import { getSong } from "../data/song.js"
+
+const song = await getSong()
+---
+
+<Interest id="music" title="Music" text="Melodies, bass and nostalgia.">
+	{
+		song && (
+			<>
+				<!-- a 30 second preview, played through the analyser of the shape, so it needs crossorigin -->
+				<audio src={song.previewUrl} crossorigin="anonymous" preload="none" />
+				<button type="button" class="play" hidden>Play</button>
+				<a href={song.appleMusicUrl}>What Goes Around...Comes Around on Apple Music</a>
+			</>
+		)
+	}
+</Interest>
+
+<style>
+	.play {
+		min-height: 3rem;
+		padding: 0 1.5rem;
+		border: 1px solid currentColor;
+		border-radius: 1.5rem;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+</style>

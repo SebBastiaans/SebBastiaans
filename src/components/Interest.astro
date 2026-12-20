@@ -1,0 +1,10 @@
+---
+// class: the place of the text next to the shape, "middle" and/or "right", see global.css
+const { id, title, text, class: className } = Astro.props
+---
+
+<section id={id} class={className} data-stop={id}>
+	<h2>{title}</h2>
+	<p>{text}</p>
+	<slot />
+</section>
