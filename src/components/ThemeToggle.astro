@@ -2,8 +2,9 @@
 <!-- the text says what the button does, so no aria-pressed -->
 <!-- both texts are there, the CSS shows the one that fits the current theme -->
 <button type="button" class="theme-toggle" hidden>
-	<span class="to-dark"><span aria-hidden="true">☾</span> Dark mode</span>
-	<span class="to-light"><span aria-hidden="true">☀&#xFE0E;</span> Light mode</span>
+	<span class="theme-circle" aria-hidden="true"></span>
+	<span class="to-dark">Dark mode</span>
+	<span class="to-light">Light mode</span>
 </button>
 
 <script>
@@ -27,15 +28,27 @@
 </script>
 
 <style>
+	/* no border and no background, like "My world": a half filled circle with the text next to it */
 	.theme-toggle {
 		min-height: 3rem;
-		padding: 0 1.5rem;
-		border: 1px solid currentColor;
-		border-radius: 1.5rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0;
+		border: 0;
 		background: none;
-		color: inherit;
+		color: var(--color-soft);
 		font: inherit;
 		cursor: pointer;
+	}
+
+	/* a display of its own would win over the attribute */
+	.theme-toggle[hidden] {
+		display: none;
+	}
+
+	.theme-toggle:hover {
+		color: var(--color-text);
 	}
 
 	.theme-toggle:focus-visible {
@@ -43,10 +56,18 @@
 		outline-offset: 3px;
 	}
 
-	.to-dark,
-	.to-light {
-		display: inline-flex;
-		gap: 0.5rem;
+	.theme-circle {
+		width: 1rem;
+		height: 1rem;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+		background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.theme-circle {
+			transition: rotate 0.4s;
+		}
 	}
 
 	/* light: offer dark mode */
@@ -60,7 +81,11 @@
 	}
 
 	:global(:root[data-theme="dark"]) .to-light {
-		display: inline-flex;
+		display: inline;
+	}
+
+	:global(:root[data-theme="dark"]) .theme-circle {
+		rotate: 180deg;
 	}
 
 	@media (prefers-color-scheme: dark) {
@@ -69,7 +94,11 @@
 		}
 
 		:global(:root:not([data-theme="light"])) .to-light {
-			display: inline-flex;
+			display: inline;
+		}
+
+		:global(:root:not([data-theme="light"])) .theme-circle {
+			rotate: 180deg;
 		}
 	}
 </style>

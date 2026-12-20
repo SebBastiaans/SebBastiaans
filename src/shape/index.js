@@ -37,6 +37,9 @@ function loadLand() {
 	return land
 }
 
+// the space between the globe and the "My world" button, in pixels
+const BUTTON_GAP = 12
+
 // frames longer than this, in milliseconds, are no measure of the speed: the visitor was away or the page was busy
 const LONGEST_FRAME = 100
 
@@ -189,13 +192,19 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		}
 	}
 
-	// the button is just below the globe of the intro, which the page has at the top
+	// The button is just outside the globe of the intro, at its bottom right, in pixels of the screen: it doesn't scroll
+	// with the page, the globe doesn't either. On a narrow screen, where the globe is almost as wide as the screen, its
+	// right side lines up with the page padding.
 	function placeButton() {
-		const pose = getPose(0)
-		const { y, radius } = toCircle(pose)
-		// a part of the page and no pixels, or an old place could be outside a page that just got narrower
-		myWorld.style.setProperty("--globe-x", `${(pose.x / halfWidth + 1) * 50}%`)
-		myWorld.style.setProperty("--globe-bottom", `${y + radius}px`)
+		const { x, y, radius } = toCircle(getPose(0))
+		const width = myWorld.offsetWidth
+		const padding = parseFloat(getComputedStyle(stopElements[0]).paddingRight)
+		const left = narrowScreen.matches ? canvas.clientWidth - padding - width : x + radius * Math.SQRT1_2 + BUTTON_GAP
+		// the top left corner is the nearest point of the button to the globe: just far enough from the circle
+		const across = Math.max(left - x, 0)
+		const below = Math.sqrt(Math.max((radius + BUTTON_GAP) ** 2 - across ** 2, 0))
+		myWorld.style.setProperty("--my-world-left", `${left}px`)
+		myWorld.style.setProperty("--my-world-top", `${y + below}px`)
 	}
 
 	function resize() {
@@ -419,6 +428,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		root.toggleAttribute("data-opening", !isLanded && projects.getOpen() !== null)
 		// the shape is still busy with another project or on its way to Work
 		root.toggleAttribute("data-waiting", projects.getOpen() !== null && opening.index !== projects.getOpen())
+		// the button leaves with the globe, as soon as the globe leaves the rest zone of the intro
+		myWorld.toggleAttribute("data-away", progress > REST)
 		canvas.dataset.open = opening.amount
 		canvas.dataset.progress = progress
 		canvas.dataset.longitude = globe.longitude
@@ -470,6 +481,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		requestDraw()
 	})
 
+	// shown before the first resize: a hidden button has no width to place
+	myWorld.hidden = false
 	resize()
 	// the first frame doesn't wait for the map
 	let isStopped = false
@@ -485,7 +498,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	measureStops()
 	placeButton()
 	myWorld.ariaPressed = cyber.isPressed
-	myWorld.hidden = false
+	// the font changes the width of the button
+	document.fonts.ready.then(() => isStopped || placeButton())
 	addEventListener("resize", resize, { signal })
 	addEventListener("scroll", requestDraw, { signal, passive: true })
 	addEventListener("pointermove", event => {

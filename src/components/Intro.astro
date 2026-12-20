@@ -10,18 +10,18 @@
 		position: relative;
 	}
 
-	/* small text, not a heading: the name stays the most important */
+	/* Small text, not a heading: the name stays the most important. Fixed, like the globe it sits at: the shape sets its
+	   place just outside the globe, at the bottom right. It can't make the page wider. */
 	.my-world {
-		position: absolute;
-		left: var(--globe-x);
-		top: calc(var(--globe-bottom) + 1rem);
-		translate: -50% 0;
+		position: fixed;
+		left: var(--my-world-left);
+		top: var(--my-world-top);
 		min-width: 2.75rem;
 		min-height: 2.75rem;
 		display: inline-flex;
 		align-items: center;
 		gap: 0.5rem;
-		padding: 0 0.75rem;
+		padding: 0;
 		border: 0;
 		background: none;
 		color: var(--color-soft);
@@ -33,11 +33,29 @@
 		display: none;
 	}
 
-	/* a small dot that is filled while the globe is switched on */
+	/* gone with the globe: invisible also means it can't be pressed or get the focus */
+	.my-world[data-away] {
+		opacity: 0;
+		visibility: hidden;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.my-world {
+			transition: opacity 0.25s, visibility 0.25s;
+		}
+	}
+
+	@media print {
+		.my-world {
+			display: none;
+		}
+	}
+
+	/* a small circle that is filled while the globe is switched on */
 	.my-world::before {
 		content: "";
-		width: 0.5rem;
-		height: 0.5rem;
+		width: 1rem;
+		height: 1rem;
 		border: 1.5px solid currentColor;
 		border-radius: 50%;
 	}

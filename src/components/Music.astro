@@ -11,7 +11,13 @@ const song = await getSong()
 			<>
 				<!-- a 30 second preview, played through the analyser of the shape, so it needs crossorigin -->
 				<audio src={song.previewUrl} crossorigin="anonymous" preload="none" />
-				<button type="button" class="play" hidden>Play</button>
+				<button type="button" class="play" hidden>
+					<span class="play-disc" aria-hidden="true">
+						<svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
+						<svg class="icon-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+					</span>
+					<span class="play-label">Play</span>
+				</button>
 				<a href={song.appleMusicUrl}>What Goes Around...Comes Around on Apple Music</a>
 			</>
 		)
@@ -19,14 +25,58 @@ const song = await getSong()
 </Interest>
 
 <style>
+	/* no border and no background: a solid disc in the accent color with the word next to it */
 	.play {
 		min-height: 3rem;
-		padding: 0 1.5rem;
-		border: 1px solid currentColor;
-		border-radius: 1.5rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0;
+		border: 0;
 		background: none;
 		color: inherit;
 		font: inherit;
 		cursor: pointer;
+	}
+
+	/* a display of its own would win over the attribute */
+	.play[hidden] {
+		display: none;
+	}
+
+	.play-disc {
+		width: 3rem;
+		height: 3rem;
+		display: grid;
+		place-items: center;
+		border-radius: 50%;
+		background: var(--color-accent);
+		/* the page color on the accent: more than 3:1 in both themes */
+		color: var(--color-page);
+	}
+
+	.play-disc svg {
+		width: 1.5rem;
+		height: 1.5rem;
+		fill: currentColor;
+	}
+
+	.icon-pause,
+	.play[data-playing="true"] .icon-play {
+		display: none;
+	}
+
+	.play[data-playing="true"] .icon-pause {
+		display: block;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.play-disc {
+			transition: scale 0.2s;
+		}
+
+		.play:hover .play-disc {
+			scale: 1.06;
+		}
 	}
 </style>

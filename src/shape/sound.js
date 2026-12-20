@@ -21,8 +21,12 @@ export function createSound(audio, button) {
 	// a song that failed to load keeps `paused` false, but it doesn't play
 	const isPlaying = () => !audio.paused && !audio.error
 
+	// the word is in its own element: the button also holds the icon, which the page shows by its state
+	const label = button.querySelector(".play-label")
+
 	function showLabel() {
-		button.textContent = isPlaying() ? "Pause" : "Play"
+		label.textContent = isPlaying() ? "Pause" : "Play"
+		button.dataset.playing = isPlaying()
 	}
 
 	// An AudioContext may only start after a click, so it is made at the first one.

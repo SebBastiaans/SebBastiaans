@@ -1,26 +1,14 @@
 import { test, expect } from "@playwright/test"
 import sharp from "sharp"
-import { getStop } from "../../src/shape/stops.js"
-import { createRotation, DISTANCE, HALF_HEIGHT, rotate, toScreen } from "../../src/shape/camera.js"
+import { createRotation, HALF_HEIGHT, rotate, toScreen } from "../../src/shape/camera.js"
 import { START_LONGITUDE, UTRECHT } from "../../src/shape/globe.js"
 import { collectErrors, goTo } from "./go-to.js"
+import { getGlobeOnScreen, getGlobePlace } from "./globe-place.js"
 
 const DEGREES = Math.PI / 180
 const STDEV = 8
 
 const getLongitude = page => page.locator(".shape").evaluate(canvas => Number(canvas.dataset.longitude))
-
-// where the globe is at a stop: its middle and size in the units of the forms, and the size of the screen
-const getGlobePlace = (page, index = 0) => {
-	const { width, height } = page.viewportSize()
-	const stop = getStop(index, width < 800)
-	const halfWidth = HALF_HEIGHT * width / height
-	return {
-		stop, width, height, halfWidth,
-		scale: Math.min(stop.size, stop.fit * halfWidth),
-		center: [stop.at[0] * halfWidth, stop.at[1] * HALF_HEIGHT]
-	}
-}
 
 // where Utrecht is on the screen at the intro, in pixels, with the globe standing still and the mouse away
 const getUtrechtOnScreen = async page => {
@@ -31,17 +19,6 @@ const getUtrechtOnScreen = async page => {
 	// the globe leans, with its north towards the camera
 	const [x, y, z] = rotate(createRotation(...stop.turn), place).map(value => value * scale)
 	return toScreen([centerX + x, centerY + y, z], { width, height })
-}
-
-// the circle of the globe on the screen at a stop, in pixels, as the page sees it: a ball in perspective is a bit wider
-const getGlobeOnScreen = (page, index = 0) => {
-	const { stop, width, height, scale } = getGlobePlace(page, index)
-	const radius = scale * DISTANCE / Math.sqrt(DISTANCE ** 2 - scale ** 2)
-	return {
-		x: (1 + stop.at[0]) / 2 * width,
-		y: (1 - stop.at[1]) / 2 * height,
-		radius: radius / HALF_HEIGHT * height / 2
-	}
 }
 
 const waitForCyber = (page, value, timeout = 1000) => expect(page.locator(".shape")).toHaveAttribute("data-cyber", String(value), { timeout })
@@ -373,7 +350,7 @@ test.describe("the cyberpunk globe", () => {
 		})
 	}
 
-	test("the button stays right under the globe after a resize halfway down the page", async ({ page }, testInfo) => {
+	test("the button stays at the bottom right of the globe after a resize halfway down the page", async ({ page }, testInfo) => {
 		test.skip(testInfo.project.name !== "wide", "sets its own sizes")
 		await openPage(page)
 		await page.evaluate(() => scrollTo({ top: innerHeight * 1.5, behavior: "instant" }))
@@ -383,13 +360,15 @@ test.describe("the cyberpunk globe", () => {
 		await page.waitForFunction(() => Number(document.querySelector(".shape").dataset.progress) < .01)
 		const button = await page.locator(".my-world").boundingBox()
 		const { x, y, radius } = getGlobeOnScreen(page)
-		expect(Math.abs(button.x + button.width / 2 - x)).toBeLessThan(2)
-		expect(button.y - (y + radius)).toBeGreaterThan(4)
-		expect(button.y - (y + radius)).toBeLessThan(24)
+		expect(button.x + button.width / 2).toBeGreaterThan(x)
+		expect(button.y + button.height / 2).toBeGreaterThan(y)
+		const gap = Math.hypot(Math.max(button.x - x, 0), Math.max(button.y - y, 0)) - radius
+		expect(gap).toBeGreaterThan(4)
+		expect(gap).toBeLessThanOrEqual(48)
 	})
 
 	for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
-		test(`the button is next to the globe and touches nothing at ${width} × ${height}`, async ({ page }, testInfo) => {
+		test(`the button is at the bottom right of the globe and touches nothing at ${width} × ${height}`, async ({ page }, testInfo) => {
 			test.skip(testInfo.project.name !== "wide", "sets its own sizes")
 			await page.setViewportSize({ width, height })
 			await openPage(page)

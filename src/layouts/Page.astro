@@ -1,5 +1,6 @@
 ---
 import "../styles/global.css"
+import ScrollLine from "../components/ScrollLine.astro"
 
 const { title, description } = Astro.props
 ---
@@ -24,6 +25,7 @@ const { title, description } = Astro.props
 	<body>
 		<canvas class="shape" aria-hidden="true" hidden></canvas>
 		<slot />
+		<ScrollLine />
 		<script>
 			import { startShape } from "../shape/index.js"
 			import { createSound } from "../shape/sound.js"
