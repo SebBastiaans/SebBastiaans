@@ -30,9 +30,9 @@ test("every technique has a level", () => {
 })
 
 test("the four principles of RAPPE are in order and have a text", () => {
-	assert.deepEqual(principles.map(({ letters }) => letters), ["R", "A", "P", "PE"])
 	assert.deepEqual(principles.map(({ name }) => name), ["Responsive", "Accessible", "Performant", "Progressively enhanced"])
-	for (const { letters, name, text } of principles) assert.ok(letters && name && text, name)
+	for (const principle of principles) assert.deepEqual(Object.keys(principle), ["name", "text"])
+	for (const { name, text } of principles) assert.ok(name && text, name)
 })
 
 test("the song is null when Apple can't be reached", async () => {

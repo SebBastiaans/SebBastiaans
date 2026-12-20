@@ -8,7 +8,7 @@ const getColumns = page => page.locator(".principle").evaluateAll(items => new S
 // the number of columns the principles are in: 4 at 1440, 2 at 820 and 1 at 390
 const columnsAt = { 1440: 4, 820: 2, 390: 1 }
 
-test("the four principles are headings below How I build, and the letters are decoration", async ({ page }) => {
+test("the four principles are headings below How I build, without big letters", async ({ page }) => {
 	await page.goto("/")
 	const heading = page.getByRole("heading", { level: 3, name: "How I build" })
 	await expect(heading).toBeVisible()
@@ -18,10 +18,10 @@ test("the four principles are headings below How I build, and the letters are de
 		await expect(page.getByRole("heading", { level: 4, name, exact: true })).toBeVisible()
 		await expect(page.locator(".principle", { hasText: text })).toBeVisible()
 	}
-	await expect(page.locator(".principle-letters")).toHaveCount(4)
-	expect(await page.locator(".principle-letters").evaluateAll(items => items.map(item => item.ariaHidden))).toEqual(["true", "true", "true", "true"])
-	// the letters are not in the name of the heading
-	for (const { name, letters } of principles) await expect(page.getByRole("heading", { level: 4, name: letters + name })).toHaveCount(0)
+	// no big letter per principle: each one is its name and its text
+	await expect(page.locator(".principle-letters")).toHaveCount(0)
+	await expect(page.locator(".principle [aria-hidden]")).toHaveCount(0)
+	expect(await page.locator(".principle").evaluateAll(items => items.map(item => item.children.length))).toEqual([2, 2, 2, 2])
 	// below the list of Tech stack, in the same section
 	const [list, how] = await Promise.all([page.locator("#stack .group ul").last().boundingBox(), heading.boundingBox()])
 	expect(how.y).toBeGreaterThan(list.y + list.height)

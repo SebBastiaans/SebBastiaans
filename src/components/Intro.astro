@@ -1,70 +1,10 @@
 <section id="intro" data-stop="intro">
 	<h1>Seb Bastiaans</h1>
 	<p>Front-end development &amp; design. Utrecht, The Netherlands.</p>
-	<!-- shown by the shape, which also puts it just below the globe: without it the button does nothing -->
-	<button class="my-world" type="button" aria-pressed="false" hidden>My world</button>
 </section>
 
 <style>
 	section {
 		position: relative;
-	}
-
-	/* Small text, not a heading: the name stays the most important. Fixed, like the globe it sits at: the shape sets its
-	   place just outside the globe, at the bottom right. It can't make the page wider. */
-	.my-world {
-		position: fixed;
-		left: var(--my-world-left);
-		top: var(--my-world-top);
-		min-width: 2.75rem;
-		min-height: 2.75rem;
-		display: inline-flex;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0;
-		border: 0;
-		background: none;
-		color: var(--color-soft);
-		font: inherit;
-		cursor: pointer;
-	}
-
-	.my-world[hidden] {
-		display: none;
-	}
-
-	/* gone with the globe: invisible also means it can't be pressed or get the focus */
-	.my-world[data-away] {
-		opacity: 0;
-		visibility: hidden;
-	}
-
-	@media (prefers-reduced-motion: no-preference) {
-		.my-world {
-			transition: opacity 0.25s, visibility 0.25s;
-		}
-	}
-
-	@media print {
-		.my-world {
-			display: none;
-		}
-	}
-
-	/* a small circle that is filled while the globe is switched on */
-	.my-world::before {
-		content: "";
-		width: 1rem;
-		height: 1rem;
-		border: 1.5px solid currentColor;
-		border-radius: 50%;
-	}
-
-	.my-world[aria-pressed="true"] {
-		color: var(--color-text);
-	}
-
-	.my-world[aria-pressed="true"]::before {
-		background: currentColor;
 	}
 </style>

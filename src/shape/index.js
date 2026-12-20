@@ -40,9 +40,6 @@ function loadLand() {
 	return land
 }
 
-// the space between the globe and the "My world" button, in pixels
-const BUTTON_GAP = 12
-
 // frames longer than this, in milliseconds, are no measure of the speed: the visitor was away or the page was busy
 const LONGEST_FRAME = 100
 
@@ -55,8 +52,8 @@ export function startShape(canvas, options = {}) {
 	const speed = { state: startQuality }
 	// the longitude in front of the globe: a restart continues where the globe was
 	const globe = { longitude: START_LONGITUDE }
-	// the cyberpunk look: pressed is the button, value from 0 to 1 is how far the look is, glitch goes from 1 to 0 at the start
-	const cyber = { isPressed: false, value: 0, glitch: 0 }
+	// the cyberpunk look: value from 0 to 1 is how far the look is, glitch goes from 1 to 0 at the start
+	const cyber = { value: 0, glitch: 0 }
 	let running = start(canvas, options, speed, globe, cyber)
 	let savedProgress = null
 	let savedPlace
@@ -97,8 +94,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	const formElements = stops.map(({ element }, index) => element ? document.querySelector(element) : stopElements[index])
 	const branchButtons = [...document.querySelectorAll(".branch")]
 	const media = [...document.querySelectorAll(".project-media")]
-	const myWorld = document.querySelector(".my-world")
-	const introTexts = [...document.querySelectorAll("#intro :is(h1, p)")]
 	// Cars stays in its place on the screen while the car does its burnout
 	const pinned = document.querySelector(".pinned")
 	const tyreMarks = document.querySelector(".tyre-marks")
@@ -135,8 +130,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	const mouse = { x: 0, y: 0, smoothX: 0, smoothY: 0 }
 	// where the mouse is on the screen in pixels, or null when it isn't there or is no mouse
 	let pointer = null
-	// the circle of the globe on the screen, only while the form is still completely the sphere
-	let circle = null
 	let cyberTarget = 0
 	// how much every branch of the blob is pointed at, from 0 to 1
 	let pointed = branchButtons.map(() => 0)
@@ -199,38 +192,11 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		}
 	}
 
-	// The button is just outside the globe of the intro, at its bottom right, in pixels of the screen: it doesn't scroll
-	// with the page, the globe doesn't either. On a narrow screen, where the globe is almost as wide as the screen, its
-	// right side lines up with the page padding.
-	function placeButton() {
-		const { x, y, radius } = toCircle(getPose(0))
-		const { offsetWidth: width, offsetHeight: height } = myWorld
-		const padding = parseFloat(getComputedStyle(stopElements[0]).paddingRight)
-		let left = narrowScreen.matches ? canvas.clientWidth - padding - width : x + radius * Math.SQRT1_2 + BUTTON_GAP
-		// the top left corner is the nearest point of the button to the globe: just far enough from the circle
-		const across = Math.max(left - x, 0)
-		// and never below the screen: a fixed button there can't be reached
-		let top = Math.min(y + Math.sqrt(Math.max((radius + BUTTON_GAP) ** 2 - across ** 2, 0)), innerHeight - height - BUTTON_GAP)
-		// In a low or narrow window the name and the text of the intro can lie there: then it goes to the right of them,
-		// and when there is no room, above them. Text is never covered, and the globe is the lesser evil.
-		for (const text of introTexts) {
-			// where it is at the top of the page, where the button is meant to be seen
-			const box = text.getBoundingClientRect()
-			const [boxTop, boxBottom] = [box.top + scrollY, box.bottom + scrollY]
-			const isOver = () => top < boxBottom && top + height > boxTop && left < box.right && left + width > box.left
-			if (isOver()) left = Math.min(box.right + BUTTON_GAP, canvas.clientWidth - width - BUTTON_GAP / 2)
-			if (isOver()) top = boxTop - height - BUTTON_GAP
-		}
-		myWorld.style.setProperty("--my-world-left", `${left}px`)
-		myWorld.style.setProperty("--my-world-top", `${top}px`)
-	}
-
 	function resize() {
 		drawnSize = { width: canvas.clientWidth, height: canvas.clientHeight }
 		renderer.resize(Math.min(devicePixelRatio, narrowScreen.matches ? 1.75 : 2) * speed.state.quality)
 		halfWidth = HALF_HEIGHT * canvas.clientWidth / canvas.clientHeight
 		followLayout()
-		placeButton()
 		requestDraw()
 	}
 
@@ -331,11 +297,12 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		}
 	}
 
-	// The cyberpunk look is on while the mouse is inside the circle of the globe or the button is pressed, and only while
-	// the form is still completely the sphere: from the intro up to the rest zone after About.
+	// The cyberpunk look is on while the mouse is inside the circle of the globe, and only while the form is still
+	// completely the sphere: from the intro up to the rest zone after About. Touch and keyboard don't get it.
 	function updateCyber(delta, isStill, state) {
-		circle = state && progress <= 1 + REST ? toCircle({ x: state.offset[0], y: state.offset[1], scale: state.scale }) : null
-		const isOn = circle && (cyber.isPressed || (pointer && isInsideCircle(pointer, circle)))
+		// the circle of the globe on the screen, only while the form is still completely the sphere
+		const circle = state && progress <= 1 + REST ? toCircle({ x: state.offset[0], y: state.offset[1], scale: state.scale }) : null
+		const isOn = circle && pointer && isInsideCircle(pointer, circle)
 		const target = isOn ? 1 : 0
 		// the glitch starts when the look starts, and never again while it stays on
 		if (target > cyberTarget && !isStill) cyber.glitch = 1
@@ -486,8 +453,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		root.toggleAttribute("data-opening", !isLanded && projects.getOpen() !== null)
 		// the shape is still busy with another project or on its way to Work
 		root.toggleAttribute("data-waiting", projects.getOpen() !== null && opening.index !== projects.getOpen())
-		// the button leaves with the globe, as soon as the globe leaves the rest zone of the intro
-		myWorld.toggleAttribute("data-away", progress > REST)
 		canvas.dataset.open = opening.amount
 		canvas.dataset.progress = progress
 		canvas.dataset.longitude = globe.longitude
@@ -508,12 +473,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		const hasChanged = next.quality !== speed.state.quality
 		speed.state = next
 		if (hasChanged) resize()
-	}
-
-	function toggleCyber() {
-		cyber.isPressed = !cyber.isPressed
-		myWorld.ariaPressed = cyber.isPressed
-		requestDraw()
 	}
 
 	// where the page is, the shape follows a bit later
@@ -537,12 +496,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		// the box of the canvas can change after the resize of the screen
 		if (canvas.clientWidth !== drawnSize.width || canvas.clientHeight !== drawnSize.height) return resize()
 		followLayout()
-		placeButton()
 		requestDraw()
 	})
 
-	// shown before the first resize: a hidden button has no width to place
-	myWorld.hidden = false
 	resize()
 	// the first frame doesn't wait for the map
 	let isStopped = false
@@ -556,10 +512,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		measureHold()
 	})
 	measureStops()
-	placeButton()
-	myWorld.ariaPressed = cyber.isPressed
-	// the font changes the width of the button
-	document.fonts.ready.then(() => isStopped || placeButton())
 	addEventListener("resize", resize, { signal })
 	addEventListener("scroll", requestDraw, { signal, passive: true })
 	addEventListener("pointermove", event => {
@@ -573,15 +525,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	root.addEventListener("mouseleave", () => {
 		pointer = null
 		requestDraw()
-	}, { signal })
-	// the button, and a tap on the globe itself. A link or button over the globe does only its own job.
-	myWorld.addEventListener("click", () => toggleCyber(), { signal })
-	// the click itself may not say what was used (Safari), so it is the pointerdown before it
-	let lastPointerType = ""
-	document.addEventListener("pointerdown", event => lastPointerType = event.pointerType, { signal, capture: true })
-	document.addEventListener("click", event => {
-		if (lastPointerType === "mouse" || !(event.target instanceof Element) || event.target.closest("a, button")) return
-		if (circle && isInsideCircle({ x: event.clientX, y: event.clientY }, circle)) toggleCyber()
 	}, { signal })
 	// the branch of a button follows the focus
 	document.addEventListener("focusin", requestDraw, { signal })
@@ -611,7 +554,6 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		delete root.dataset.landed
 		delete root.dataset.opening
 		delete root.dataset.waiting
-		myWorld.hidden = true
 		return keepPlace(() => {
 			delete root.dataset.shape
 			projects.reset()

@@ -161,9 +161,6 @@ test.describe("the cyberpunk globe", () => {
 		const { x, y, radius } = getGlobeOnScreen(page)
 		await page.mouse.move(x, y)
 		await waitForCyber(page, 1)
-		await page.mouse.move(5, 5)
-		await page.getByRole("button", { name: "My world" }).click()
-		await waitForCyber(page, 1)
 		await page.addStyleTag({ content: "header, main { visibility: hidden }" })
 		const luminance = async (px, py) => {
 			const { channels } = await sharp(await page.screenshot({ clip: { x: Math.round(px), y: Math.round(py), width: 2, height: 2 } })).stats()
@@ -174,63 +171,31 @@ test.describe("the cyberpunk globe", () => {
 		expect(await luminance(x - radius * .9, y - radius * .1)).toBeLessThan(110)
 	})
 
-	test("a tap switches it on and off", async ({ page }) => {
-		test.skip(page.viewportSize().width >= 800, "a tap is for narrow screens")
+	test("has no My world button, with or without a mouse", async ({ page }) => {
 		await openPage(page)
-		const { x, y } = getGlobeOnScreen(page)
-		const button = page.getByRole("button", { name: "My world" })
-		await page.touchscreen.tap(x, y)
-		await waitForCyber(page, 1, 600)
-		await expect(button).toHaveAttribute("aria-pressed", "true")
-		await page.touchscreen.tap(x, y)
-		await waitForCyber(page, 0, 600)
-		await expect(button).toHaveAttribute("aria-pressed", "false")
+		await expect(page.getByRole("button", { name: "My world" })).toHaveCount(0)
+		await expect(page.locator(".my-world")).toHaveCount(0)
 	})
 
-	test("a tap on a link or button over the globe does only its own job", async ({ page }) => {
-		test.skip(page.viewportSize().width >= 800, "a tap is for narrow screens")
+	test("a tap or the keyboard doesn't switch it on", async ({ page }) => {
 		await openPage(page)
 		const { x, y } = getGlobeOnScreen(page)
 		await page.evaluate(({ x, y }) => {
-			document.body.insertAdjacentHTML("beforeend", `<a id="over-link" href="#intro" style="position:fixed;z-index:9;left:${x - 80}px;top:${y - 20}px;width:70px;height:40px">link</a>
-				<button id="over-button" style="position:fixed;z-index:9;left:${x + 10}px;top:${y - 20}px;width:70px;height:40px">button</button>`)
-			window.pressed = 0
-			document.querySelector("#over-button").addEventListener("click", () => window.pressed++)
+			const options = { bubbles: true, clientX: x, clientY: y }
+			document.body.dispatchEvent(new PointerEvent("pointerdown", { ...options, pointerType: "touch" }))
+			document.body.dispatchEvent(new MouseEvent("click", options))
 		}, { x, y })
-		// one at a time: two switches would undo each other
-		for (const place of [x - 45, x + 45]) {
-			await page.touchscreen.tap(place, y)
-			await page.waitForTimeout(700)
-			await waitForCyber(page, 0, 100)
-			await expect(page.getByRole("button", { name: "My world" })).toHaveAttribute("aria-pressed", "false")
-		}
-		expect(await page.evaluate(() => window.pressed)).toBe(1)
-	})
-
-	test("the button works with Enter and Space, and stays on when the mouse leaves", async ({ page }) => {
-		await openPage(page)
-		const button = page.getByRole("button", { name: "My world" })
-		await button.focus()
+		await page.keyboard.press("Tab")
 		await page.keyboard.press("Enter")
-		await expect(button).toHaveAttribute("aria-pressed", "true")
-		await waitForCyber(page, 1, 600)
-		await page.keyboard.press("Space")
-		await expect(button).toHaveAttribute("aria-pressed", "false")
-		await waitForCyber(page, 0, 600)
-		await page.keyboard.press("Space")
-		await waitForCyber(page, 1, 600)
-		if (page.viewportSize().width >= 800) {
-			const { x, y } = getGlobeOnScreen(page)
-			await page.mouse.move(x, y)
-			await page.mouse.move(5, 5)
-			await page.waitForTimeout(700)
-			await waitForCyber(page, 1, 100)
-		}
+		await page.waitForTimeout(700)
+		await waitForCyber(page, 0, 100)
 	})
 
 	test("turns 2.5 times as fast while it is on", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
 		await openPage(page)
-		await page.getByRole("button", { name: "My world" }).click()
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
 		await waitForCyber(page, 1, 600)
 		const measure = () => page.evaluate(() => [Number(document.querySelector(".shape").dataset.longitude), performance.now()])
 		const [before, start] = await measure()
@@ -253,38 +218,22 @@ test.describe("the cyberpunk globe", () => {
 	})
 
 	test("is there in the next frame with reduced motion, and the globe stays", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
 		await page.emulateMedia({ reducedMotion: "reduce" })
 		await openPage(page)
-		await page.getByRole("button", { name: "My world" }).click()
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
 		await waitForCyber(page, 1, 300)
 		await page.waitForTimeout(500)
 		await expect(page.locator(".shape")).toHaveAttribute("data-longitude", "10")
 	})
 
-	test("the button follows a lost context", async ({ page }) => {
-		await openPage(page)
-		const button = page.getByRole("button", { name: "My world" })
-		await button.click()
-		await expect(button).toHaveAttribute("aria-pressed", "true")
-		await page.evaluate(() => new Promise(resolve => {
-			const canvas = document.querySelector(".shape")
-			canvas.addEventListener("webglcontextlost", () => resolve(), { once: true })
-			window.contextLoser = canvas.getContext("webgl2").getExtension("WEBGL_lose_context")
-			window.contextLoser.loseContext()
-		}))
-		await expect(page.locator(".my-world")).toBeHidden()
-		await page.evaluate(() => window.contextLoser.restoreContext())
-		await expect(button).toBeVisible()
-		await expect(button).toHaveAttribute("aria-pressed", "true")
-		await waitForCyber(page, 1)
-	})
-
-	test("has no button without WebGL2", async ({ page }) => {
+	test("has no button without WebGL2 either", async ({ page }) => {
 		await page.addInitScript(() => HTMLCanvasElement.prototype.getContext = () => null)
 		await page.goto("/")
 		await expect(page.locator("main")).toBeVisible()
 		await page.waitForTimeout(300)
-		await expect(page.locator(".my-world")).toBeHidden()
+		await expect(page.locator(".my-world")).toHaveCount(0)
 	})
 
 	// a mouse on the globe with reduced motion, without a glitch: only the look
@@ -315,12 +264,13 @@ test.describe("the cyberpunk globe", () => {
 
 	for (const scheme of ["light", "dark"]) {
 		test(`has magenta city lights in ${scheme} mode`, async ({ page }) => {
+			test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
 			await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
 			await openPage(page)
-			await page.getByRole("button", { name: "My world" }).click()
+			const { x, y, radius } = getGlobeOnScreen(page)
+			await page.mouse.move(x, y)
 			await waitForCyber(page, 1, 300)
 			await page.addStyleTag({ content: "header, main { visibility: hidden }" })
-			const { x, y, radius } = getGlobeOnScreen(page)
 			// inside the globe, away from the glowing edge
 			const clip = { x: Math.round(x - radius * .7), y: Math.round(y - radius * .7), width: Math.round(radius * 1.4), height: Math.round(radius * 1.4) }
 			const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
@@ -332,62 +282,6 @@ test.describe("the cyberpunk globe", () => {
 			}
 			expect(magenta).toBeGreaterThan(3)
 			expect(cyan).toBeGreaterThan(100)
-		})
-	}
-
-	// a click without a pointerType (Safari) is judged by the pointerdown before it
-	for (const [pointerType, isOn] of [["mouse", false], ["touch", true]]) {
-		test(`a click without pointerType after a ${pointerType} pointerdown ${isOn ? "switches" : "doesn't switch"} the globe`, async ({ page }) => {
-			await openPage(page)
-			const { x, y } = getGlobeOnScreen(page)
-			await page.evaluate(({ x, y, pointerType }) => {
-				const options = { bubbles: true, clientX: x, clientY: y }
-				document.body.dispatchEvent(new PointerEvent("pointerdown", { ...options, pointerType }))
-				document.body.dispatchEvent(new MouseEvent("click", options))
-			}, { x, y, pointerType })
-			await page.waitForTimeout(700)
-			await waitForCyber(page, isOn ? 1 : 0, 100)
-		})
-	}
-
-	test("the button stays at the bottom right of the globe after a resize halfway down the page", async ({ page }, testInfo) => {
-		test.skip(testInfo.project.name !== "wide", "sets its own sizes")
-		await openPage(page)
-		await page.evaluate(() => scrollTo({ top: innerHeight * 1.5, behavior: "instant" }))
-		await page.setViewportSize({ width: 1100, height: 700 })
-		await page.waitForTimeout(300)
-		await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }))
-		await page.waitForFunction(() => Number(document.querySelector(".shape").dataset.progress) < .01)
-		const button = await page.locator(".my-world").boundingBox()
-		const { x, y, radius } = getGlobeOnScreen(page)
-		expect(button.x + button.width / 2).toBeGreaterThan(x)
-		expect(button.y + button.height / 2).toBeGreaterThan(y)
-		const gap = Math.hypot(Math.max(button.x - x, 0), Math.max(button.y - y, 0)) - radius
-		expect(gap).toBeGreaterThan(4)
-		expect(gap).toBeLessThanOrEqual(48)
-	})
-
-	for (const [width, height] of [[1440, 900], [820, 1180], [390, 844]]) {
-		test(`the button is at the bottom right of the globe and touches nothing at ${width} × ${height}`, async ({ page }, testInfo) => {
-			test.skip(testInfo.project.name !== "wide", "sets its own sizes")
-			await page.setViewportSize({ width, height })
-			await openPage(page)
-			await page.evaluate(() => document.fonts.ready)
-			const button = await page.locator(".my-world").boundingBox()
-			expect(button.height).toBeGreaterThanOrEqual(44)
-			const { x, y, radius } = getGlobeOnScreen(page)
-			const gap = Math.hypot(Math.max(button.x - x, 0, x - button.x - button.width), Math.max(button.y - y, 0, y - button.y - button.height)) - radius
-			expect(gap).toBeGreaterThan(4)
-			expect(gap).toBeLessThanOrEqual(48)
-			const others = await page.locator("#intro :is(h1, p), header a").evaluateAll(items => items.map(item => {
-				const range = document.createRange()
-				range.selectNodeContents(item)
-				return [...range.getClientRects()].map(({ left, top, right, bottom }) => ({ left, top, right, bottom }))
-			}).flat())
-			for (const box of others) {
-				const overlaps = box.left < button.x + button.width && box.right > button.x && box.top < button.y + button.height && box.bottom > button.y
-				expect(overlaps).toBe(false)
-			}
 		})
 	}
 })

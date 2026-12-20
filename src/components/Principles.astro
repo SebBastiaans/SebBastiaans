@@ -6,10 +6,8 @@ import { principles } from "../data/principles.js"
 	<h3>How I build</h3>
 	<ul>
 		{
-			principles.map(({ letters, name, text }) => (
+			principles.map(({ name, text }) => (
 				<li class="principle">
-					<!-- decoration: the name below says the same -->
-					<span class="principle-letters" aria-hidden="true">{letters}</span>
 					<h4>{name}</h4>
 					<p>{text}</p>
 				</li>
@@ -43,15 +41,6 @@ import { principles } from "../data/principles.js"
 		display: grid;
 		align-content: start;
 		gap: 0.5rem;
-	}
-
-	.principle-letters {
-		font-size: clamp(2.5rem, 5.5vw, 4.5rem);
-		font-weight: 300;
-		font-stretch: 110%;
-		line-height: 1;
-		letter-spacing: -0.03em;
-		color: var(--color-accent);
 	}
 
 	h4 {

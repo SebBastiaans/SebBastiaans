@@ -1112,7 +1112,7 @@ test.describe("previews", () => {
 			expect(Math.abs(box.y + box.height / 2 - (name.y + name.height / 2))).toBeLessThan(2)
 			const covered = [
 				...await getTextBoxes(page),
-				...await page.locator(".my-world, .scroll-line, header :is(a, button)").evaluateAll(items => items.filter(item => item.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(item => {
+				...await page.locator(".scroll-line, header :is(a, button)").evaluateAll(items => items.filter(item => item.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map(item => {
 					const { x, y, width, height } = item.getBoundingClientRect()
 					return { name: item.className || item.tagName, x, y, width, height }
 				}))

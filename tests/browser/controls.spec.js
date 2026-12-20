@@ -1,23 +1,9 @@
 import { test, expect } from "@playwright/test"
-import { REST } from "../../src/shape/scroll.js"
-import { getGlobeOnScreen } from "./globe-place.js"
 import { makeWav } from "./wav.js"
 
 const nextFrames = page => page.evaluate(async () => {
 	for (let count = 0; count < 3; count++) await new Promise(requestAnimationFrame)
 })
-
-// waits until the shape has stopped moving, then returns its progress
-const settle = async page => {
-	await nextFrames(page)
-	await page.waitForFunction(() => {
-		const progress = Number(document.querySelector(".shape").dataset.progress)
-		const same = Math.abs(progress - window.lastProgress) < 1e-4
-		window.lastProgress = progress
-		return same
-	}, null, { polling: "raf" })
-	return page.evaluate(() => Number(document.querySelector(".shape").dataset.progress))
-}
 
 const openPage = async page => {
 	await page.goto("/")
@@ -31,59 +17,6 @@ const getBox = (page, selector) => page.locator(selector).evaluate(item => {
 })
 
 const overlaps = (one, other) => one.left < other.right && one.right > other.left && one.top < other.bottom && one.bottom > other.top
-
-// the part of a box that lies in a circle's square isn't enough: the nearest point of the box to the middle
-const getGap = ({ left, top, right, bottom }, { x, y, radius }) =>
-	Math.hypot(Math.max(left - x, 0, x - right), Math.max(top - y, 0, y - bottom)) - radius
-
-test.describe("My world", () => {
-	test("never touches the globe", async ({ page }) => {
-		test.setTimeout(120000)
-		await openPage(page)
-		const circle = getGlobeOnScreen(page)
-		const height = page.viewportSize().height
-		const end = await page.evaluate(() => document.querySelector("#work").offsetTop)
-		for (let top = 0; top <= end; top += height * .05) {
-			await page.evaluate(top => scrollTo({ top, behavior: "instant" }), top)
-			const progress = await settle(page)
-			// a fade takes a moment
-			await page.waitForFunction(() => ["0", "1"].includes(getComputedStyle(document.querySelector(".my-world")).opacity))
-			const isShown = await page.locator(".my-world").evaluate(item => item.checkVisibility({ opacityProperty: true, visibilityProperty: true }))
-			if (!isShown) continue
-			// the globe stands still at the intro while the button is there
-			expect(progress).toBeLessThanOrEqual(REST)
-			expect(getGap(await getBox(page, ".my-world"), circle), `at ${top}px`).toBeGreaterThan(2)
-		}
-	})
-
-	test("sits at the bottom right of the globe", async ({ page }) => {
-		await openPage(page)
-		const { x, y, radius } = getGlobeOnScreen(page)
-		const box = await getBox(page, ".my-world")
-		expect((box.left + box.right) / 2).toBeGreaterThan(x)
-		expect((box.top + box.bottom) / 2).toBeGreaterThan(y)
-		expect(getGap(box, { x, y, radius })).toBeLessThanOrEqual(48)
-		expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0)
-		if (page.viewportSize().width < 800) {
-			const padding = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector("#intro")).paddingRight))
-			expect(Math.abs(page.viewportSize().width - padding - box.right)).toBeLessThan(2)
-		}
-	})
-
-	test("leaves with the globe and comes back at the top", async ({ page }) => {
-		await openPage(page)
-		const button = page.locator(".my-world")
-		await expect(button).toBeVisible()
-		await page.evaluate(() => scrollTo({ top: innerHeight * 1.2, behavior: "instant" }))
-		await settle(page)
-		await expect(button).toBeHidden()
-		await button.evaluate(item => item.focus())
-		expect(await page.evaluate(() => document.activeElement.classList.contains("my-world"))).toBe(false)
-		await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }))
-		await settle(page)
-		await expect(button).toBeVisible()
-	})
-})
 
 test.describe("the scroll line", () => {
 	// how much of the line is left, from 1 at the top to 0 at the bottom
@@ -167,21 +100,21 @@ test.describe("the scroll line", () => {
 	})
 })
 
-// the boxes of all visible text in the page, except inside the elements of the selector
-const getTexts = (page, except) => page.evaluate(except => {
+// the boxes of all visible text in the page
+const getTexts = page => page.evaluate(() => {
 	const boxes = []
 	const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT)
 	while (walker.nextNode()) {
 		const node = walker.currentNode
 		const parent = node.parentElement
 		if (!node.textContent.trim() || !parent.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue
-		if (parent.closest("script, style, canvas") || (except && parent.closest(except))) continue
+		if (parent.closest("script, style, canvas")) continue
 		const range = document.createRange()
 		range.selectNodeContents(node)
 		for (const { left, top, right, bottom } of range.getClientRects()) if (right > left && bottom > top) boxes.push({ left, top, right, bottom, text: node.textContent.trim().slice(0, 30) })
 	}
 	return boxes
-}, except)
+})
 
 // every visible text in the page, at every scroll position of a step of 40% of the screen
 const expectNoTextUnderLine = async page => {
@@ -194,29 +127,6 @@ const expectNoTextUnderLine = async page => {
 		for (const text of await getTexts(page)) expect(overlaps(text, line), `"${text.text}" at ${top}px`).toBe(false)
 	}
 }
-
-test.describe("My world in a small window", () => {
-	const sizes = [[1440, 400, 1], [820, 500, 1], [390, 500, 1], [390, 844, 2], [1440, 900, 2]]
-	for (const [width, height, zoom] of sizes) {
-		test(`stays in the screen and covers no text at ${width} × ${height}, text at ${zoom * 100}%`, async ({ page }, testInfo) => {
-			test.skip(testInfo.project.name !== "wide", "sets its own sizes")
-			await page.setViewportSize({ width, height })
-			await page.goto("/")
-			await page.addStyleTag({ content: `html { font-size: ${zoom * 100}%; }` })
-			await page.locator("html[data-shape]").waitFor()
-			await page.evaluate(() => document.fonts.ready)
-			await nextFrames(page)
-			const button = page.locator(".my-world")
-			await expect(button).toBeVisible()
-			const box = await getBox(page, ".my-world")
-			expect(box.left).toBeGreaterThanOrEqual(0)
-			expect(box.top).toBeGreaterThanOrEqual(0)
-			expect(box.right).toBeLessThanOrEqual(width)
-			expect(box.bottom).toBeLessThanOrEqual(height)
-			for (const text of await getTexts(page, ".my-world")) expect(overlaps(text, box), `"${text.text}"`).toBe(false)
-		})
-	}
-})
 
 test.describe("the play and theme buttons", () => {
 	const openMusic = async page => {
@@ -243,11 +153,39 @@ test.describe("the play and theme buttons", () => {
 		expect(ring.outlineWidth).toBeGreaterThanOrEqual(2)
 	}
 
-	test("play has no border, a disc and the right icon in both states", async ({ page }) => {
+	test("play has a thin border around its icon only, in the text color, and no background", async ({ page }) => {
 		await openMusic(page)
 		const button = page.locator(".play")
 		await expectCalm(page, button)
-		await expect(button.locator(".play-disc")).toBeVisible()
+		for (const scheme of ["light", "dark"]) {
+			await page.emulateMedia({ colorScheme: scheme })
+			const style = await button.evaluate(item => {
+				const disc = getComputedStyle(item.querySelector(".play-icon"))
+				const label = getComputedStyle(item.querySelector(".play-label"))
+				return {
+					text: getComputedStyle(document.body).color, discColor: disc.color, label: label.color,
+					background: disc.backgroundColor, buttonBackground: getComputedStyle(item).backgroundColor,
+					borders: [disc.borderTopWidth, disc.borderRightWidth, disc.borderBottomWidth, disc.borderLeftWidth],
+					borderColors: [disc.borderTopColor, disc.borderRightColor, disc.borderBottomColor, disc.borderLeftColor],
+					borderStyle: disc.borderTopStyle, labelBorder: label.borderTopWidth, icon: getComputedStyle(item.querySelector(".icon-play")).fill
+				}
+			})
+			expect(style.background, scheme).toBe("rgba(0, 0, 0, 0)")
+			expect(style.buttonBackground, scheme).toBe("rgba(0, 0, 0, 0)")
+			expect(style.borders, scheme).toEqual(["1px", "1px", "1px", "1px"])
+			expect(style.borderStyle, scheme).toBe("solid")
+			expect(style.borderColors, scheme).toEqual(Array(4).fill(style.text))
+			expect(style.discColor, scheme).toBe(style.text)
+			expect(style.icon, scheme).toBe(style.text)
+			expect(style.label, scheme).toBe(style.text)
+			expect(style.labelBorder, scheme).toBe("0px")
+		}
+	})
+
+	test("play has the right icon in both states", async ({ page }) => {
+		await openMusic(page)
+		const button = page.locator(".play")
+		await expect(button.locator(".play-icon")).toBeVisible()
 		await expect(button.locator(".icon-play")).toBeVisible()
 		await expect(button.locator(".icon-pause")).toBeHidden()
 		await button.click()

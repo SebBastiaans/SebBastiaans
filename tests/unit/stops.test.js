@@ -19,6 +19,14 @@ test("two stops with a wave mix their waves", () => {
 	assert.deepEqual(mixStops(byName("stack"), byName("music"), .5, "light").wave, [.51, .5])
 })
 
+test("Tech stack and Music have the neutral color of Work, not the accent", () => {
+	const accent = { light: "#3a645c", dark: "#4f8278" }
+	for (const name of ["stack", "music"]) {
+		assert.deepEqual(byName(name).color, byName("work").color, name)
+		for (const theme of ["light", "dark"]) assert.notEqual(byName(name).color[theme], accent[theme], `${name} in ${theme} mode`)
+	}
+})
+
 test("the look takes the colors of the chosen theme, from 0 to 1", () => {
 	const intro = byName("intro")
 	assert.deepEqual(mixStops(intro, intro, 0, "light").color, [0xdc / 255, 0xde / 255, 0xda / 255])

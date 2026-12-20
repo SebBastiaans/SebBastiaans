@@ -34,7 +34,7 @@ test.describe("without JavaScript", () => {
 		await expect(page.getByRole("heading", { level: 1, name: "Seb Bastiaans" })).toBeVisible()
 		await expect(page.getByRole("button")).toHaveCount(0)
 		await expect(page.locator("button:not([hidden])")).toHaveCount(0)
-		await expect(page.locator(".my-world")).toBeHidden()
+		await expect(page.locator(".my-world")).toHaveCount(0)
 		await expectPlainList(page)
 	})
 })

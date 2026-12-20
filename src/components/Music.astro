@@ -12,7 +12,7 @@ const song = await getSong()
 				<!-- a 30 second preview, played through the analyser of the shape, so it needs crossorigin -->
 				<audio src={song.previewUrl} crossorigin="anonymous" preload="none" />
 				<button type="button" class="play" hidden>
-					<span class="play-disc" aria-hidden="true">
+					<span class="play-icon" aria-hidden="true">
 						<svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
 						<svg class="icon-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
 					</span>
@@ -25,7 +25,7 @@ const song = await getSong()
 </Interest>
 
 <style>
-	/* no border and no background: a solid disc in the accent color with the word next to it */
+	/* no background: a thin circle around the icon, in the text color, with the word next to it */
 	.play {
 		min-height: 3rem;
 		display: inline-flex;
@@ -44,18 +44,17 @@ const song = await getSong()
 		display: none;
 	}
 
-	.play-disc {
+	.play-icon {
 		width: 3rem;
 		height: 3rem;
 		display: grid;
 		place-items: center;
+		border: 1px solid currentColor;
 		border-radius: 50%;
-		background: var(--color-accent);
-		/* the page color on the accent: more than 3:1 in both themes */
-		color: var(--color-page);
+		color: var(--color-text);
 	}
 
-	.play-disc svg {
+	.play-icon svg {
 		width: 1.5rem;
 		height: 1.5rem;
 		fill: currentColor;
@@ -71,11 +70,11 @@ const song = await getSong()
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		.play-disc {
+		.play-icon {
 			transition: scale 0.2s;
 		}
 
-		.play:hover .play-disc {
+		.play:hover .play-icon {
 			scale: 1.06;
 		}
 	}

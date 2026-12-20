@@ -27,7 +27,7 @@ const intro = {
 }
 const music = {
 	name: "music", form: "wave", at: [0, .18], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
-	color: { light: "#3a645c", dark: "#4f8278" }, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
+	color: intro.color, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
 }
 
 // what the blob becomes when a project opens: flat, without light on it, so it looks the same as the image of the page.
