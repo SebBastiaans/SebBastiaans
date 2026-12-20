@@ -34,10 +34,10 @@ const openPage = async (page, respond = route => route.fulfill({
 	return { audio, button: page.locator(".play") }
 }
 
-test("shows the button only when JavaScript runs", async ({ browser }) => {
+test("shows the button only when JavaScript runs", async ({ browser, baseURL }) => {
 	const context = await browser.newContext({ javaScriptEnabled: false })
 	const page = await context.newPage()
-	await page.goto("http://localhost:" + (process.env.PORT ?? 4321))
+	await page.goto(baseURL)
 	test.skip(await page.locator("audio").count() === 0, "this build has no song")
 	await expect(page.locator(".play")).toBeHidden()
 	await expect(page.getByRole("link", { name: /Apple Music/ })).toBeVisible()
@@ -112,12 +112,14 @@ test("recovers when the song fails", async ({ page }) => {
 	const errors = []
 	page.on("pageerror", error => errors.push(error.message))
 	const { button } = await openPage(page, route => route.abort())
+	await goTo(page, "music")
 	await button.click()
 	await expect(button).toHaveText("Play")
 	await page.waitForTimeout(300)
 	await expect(button).toHaveText("Play")
 	// the wave keeps its gentle movement
-	await expect(page.locator(".shape")).toBeVisible()
+	const first = await page.screenshot()
+	await expect.poll(async () => (await page.screenshot()).equals(first)).toBe(false)
 	expect(errors).toEqual([])
 })
 
@@ -144,3 +146,36 @@ test("the button works when the shape can't start", async ({ page }) => {
 	await button.click()
 	await expect(button).toHaveText("Play")
 })
+
+test("plays with reduced motion while the wave stays still", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	const { audio, button } = await openPage(page)
+	await goTo(page, "music")
+	await button.click()
+	await expect(button).toHaveText("Pause")
+	await expect.poll(() => audio.evaluate(item => item.currentTime)).toBeGreaterThan(.1)
+	const first = await page.screenshot()
+	await page.waitForTimeout(300)
+	expect((await page.screenshot()).equals(first)).toBe(true)
+})
+
+// the song plays through the element alone, also at the next click
+for (const [name, script] of [
+	["is missing", () => delete window.AudioContext],
+	["throws", () => window.AudioContext = function () { throw new Error("no audio") }]
+]) {
+	test(`plays when Web Audio ${name}`, async ({ page }) => {
+		const errors = collectErrors(page)
+		await page.addInitScript(script)
+		const { audio, button } = await openPage(page)
+		await button.click()
+		await expect(button).toHaveText("Pause")
+		await expect.poll(() => audio.evaluate(item => item.currentTime)).toBeGreaterThan(.1)
+		await button.click()
+		await expect(button).toHaveText("Play")
+		await button.click()
+		await expect(button).toHaveText("Pause")
+		expect(await audio.evaluate(item => item.paused)).toBe(false)
+		expect(errors).toEqual([])
+	})
+}

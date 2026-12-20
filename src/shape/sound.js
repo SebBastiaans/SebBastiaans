@@ -16,6 +16,7 @@ export function createSound(audio, button) {
 	let context
 	let analyser
 	let spectrum
+	let hasNoWebAudio = false
 
 	// a song that failed to load keeps `paused` false, but it doesn't play
 	const isPlaying = () => !audio.paused && !audio.error
@@ -24,25 +25,33 @@ export function createSound(audio, button) {
 		button.textContent = isPlaying() ? "Pause" : "Play"
 	}
 
-	// An AudioContext may only start after a click, so it is made at the first one
+	// An AudioContext may only start after a click, so it is made at the first one.
+	// Without Web Audio the song still plays through the audio element, only the shape doesn't hear it.
 	function connect() {
-		context = new AudioContext()
-		analyser = context.createAnalyser()
-		analyser.fftSize = 1024
-		analyser.smoothingTimeConstant = .7
-		spectrum = new Uint8Array(analyser.frequencyBinCount)
-		context.createMediaElementSource(audio).connect(analyser)
-		analyser.connect(context.destination)
+		try {
+			context = new AudioContext()
+			analyser = context.createAnalyser()
+			analyser.fftSize = 1024
+			analyser.smoothingTimeConstant = .7
+			spectrum = new Uint8Array(analyser.frequencyBinCount)
+			analyser.connect(context.destination)
+			// last: from here on the sound of the element only comes out through the graph
+			context.createMediaElementSource(audio).connect(analyser)
+		} catch {
+			context?.close()?.catch(() => {})
+			context = analyser = undefined
+			hasNoWebAudio = true
+		}
 	}
 
 	async function toggle() {
 		if (isPlaying()) return audio.pause()
-		if (!context) connect()
+		if (!context && !hasNoWebAudio) connect()
 		// after an error the element needs a new start. Playing after the end starts at the beginning by itself.
 		if (audio.error) audio.load()
 		try {
 			// play() is called within the click, as the browser requires
-			await Promise.all([audio.play(), context.resume()])
+			await Promise.all([audio.play(), context?.resume()])
 		} catch {
 			// paused again while it was loading, or the song can't load: the events set the label
 		}
@@ -59,7 +68,8 @@ export function createSound(audio, button) {
 			loudness(spectrum, hertzPerBin, 40, 140) ** 6,
 			loudness(spectrum, hertzPerBin, 250, 900) * .4,
 			loudness(spectrum, hertzPerBin, 3000, 8000) * .15
-		]	}
+		]
+	}
 
 	// no point in playing a song to a section nobody sees
 	const observer = new IntersectionObserver(([entry]) => entry.isIntersecting || audio.pause())
