@@ -24,5 +24,10 @@ const { title, description } = Astro.props
 	<body>
 		<canvas class="shape" aria-hidden="true" hidden></canvas>
 		<slot />
+		<script>
+			import { startShape } from "../shape/index.js"
+
+			startShape(document.querySelector(".shape"))
+		</script>
 	</body>
 </html>

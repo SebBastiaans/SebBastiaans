@@ -91,6 +91,11 @@ html[data-shape="running"] section + section {
 	margin-top: 70vh;
 }
 
+/* the shape draws this line itself */
+html[data-shape="running"] hr {
+	visibility: hidden;
+}
+
 @media (width >= 800px) {
 	html[data-shape="running"] .middle {
 		justify-content: center;

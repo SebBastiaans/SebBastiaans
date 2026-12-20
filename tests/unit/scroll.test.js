@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { findProgress, findSegment, isLanded, approach } from "../../src/shape/scroll.js"
+import { findProgress, findSegment, isLanded, approach, splitMix } from "../../src/shape/scroll.js"
 
 const centers = [500, 1500, 3500]
 
@@ -9,6 +9,13 @@ test("progress stays within the stops", () => {
 	assert.equal(findProgress(1500, centers), 1)
 	assert.equal(findProgress(2500, centers), 1.5)
 	assert.equal(findProgress(9000, centers), 2)
+})
+
+test("two stops at the same place still give a number", () => {
+	assert.equal(findProgress(500, [500, 500, 900]), 0)
+	assert.equal(findProgress(700, [500, 500, 900]), 1.5)
+	assert.equal(findProgress(900, [500, 900, 900]), 1)
+	assert.equal(findProgress(1000, [500, 900, 900]), 2)
 })
 
 test("the shape rests around a stop and changes in between", () => {
@@ -27,4 +34,12 @@ test("approach moves toward the target and never past it", () => {
 	assert.equal(approach(0, 10, 1, 7), 10 * (1 - Math.exp(-7)))
 	assert.ok(approach(0, 10, 100, 7) <= 10)
 	assert.ok(approach(10, 0, 1, 7) < 10)
+})
+
+test("a split mix finishes its first part before the second one starts", () => {
+	assert.deepEqual(splitMix(0), [0, 0])
+	assert.deepEqual(splitMix(.25), [.5, 0])
+	assert.deepEqual(splitMix(.5), [1, 0])
+	assert.deepEqual(splitMix(.75), [1, .5])
+	assert.deepEqual(splitMix(1), [1, 1])
 })

@@ -1,6 +1,8 @@
-// What the shape looks like at every stop of the page. Values come from the prototype.
+// What the shape looks like at every stop of the page.
+// Intro, music, clothing, cars and contact come from the prototype. About, the panel and stack are new.
 // at: middle of the shape, from -1 to 1 of the screen. fit: the part of the screen width it may fill.
 // A tracked stop takes its place and size from its element in the page, so it has no at, size and fit.
+// A line passes the text of its neighbours, so the shape only moves up or down there while it is flat.
 
 const toRgb = hex => [1, 3, 5].map(index => parseInt(hex.slice(index, index + 2), 16) / 255)
 const mix = (a, b, amount) => a + (b - a) * amount
@@ -21,11 +23,11 @@ const panel = {
 
 export const stops = [
 	intro,
-	{ ...intro, name: "about", at: [.62, .3], size: .55 },
+	{ ...intro, name: "about", at: [.74, .3], size: .55, fit: .2 },
 	{ ...panel, name: "work-first" },
 	{ ...panel, name: "work-last" },
 	{
-		name: "stack", form: "wave", isTracked: true, turn: [.5, 0], follow: 0, color: music.color,
+		name: "stack", form: "wave", isTracked: true, isLine: true, turn: [.5, 0], follow: 0, color: music.color,
 		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0]
 	},
 	music,

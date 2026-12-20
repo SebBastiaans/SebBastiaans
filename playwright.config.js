@@ -6,7 +6,8 @@ const port = process.env.PORT ?? 4321
 export default defineConfig({
 	testDir: "tests/browser",
 	fullyParallel: true,
-	use: { baseURL: `http://localhost:${port}` },
+	// channel: this headless Chromium draws WebGL on the graphics card, the default one on the much slower processor
+	use: { baseURL: `http://localhost:${port}`, channel: "chromium" },
 	webServer: {
 		command: `npm run preview -- --port ${port} --ignore-lock`,
 		url: `http://localhost:${port}`,

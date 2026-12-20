@@ -81,6 +81,17 @@ test("videos start paused with reduced motion", async ({ page }) => {
 	await expect(page.getByRole("button", { name: /videos$/ })).toHaveText("Play videos")
 })
 
+test("videos pause when reduced motion is switched on while the page is open", async ({ page }) => {
+	await page.goto("/")
+	const toggle = page.getByRole("button", { name: /videos$/ })
+	const video = page.locator(".project-media video").first()
+	await video.scrollIntoViewIfNeeded()
+	await expect.poll(() => video.evaluate(item => item.paused)).toBe(false)
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await expect(toggle).toHaveText("Play videos")
+	await expect.poll(() => page.locator(".project-media video").evaluateAll(all => all.every(item => item.paused))).toBe(true)
+})
+
 test("the song has an audio element, a hidden play button and an Apple Music link", async ({ page }) => {
 	await page.goto("/")
 	// the song is looked up at build time: without internet the page builds without it
