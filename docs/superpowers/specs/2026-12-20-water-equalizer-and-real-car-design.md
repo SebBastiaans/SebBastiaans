@@ -110,3 +110,13 @@ Seb's own burgundy coupe from Blender replaces the car made with a formula.
 - **Browser, wide and narrow:** the splash touches no text and ends as the line; previews only with a mouse on a wide screen and never over text; the switch with mouse and keyboard, with and without music; no model downloaded before Music; the current car when the model fails; the marks under the real tyres; everything without JavaScript and WebGL2.
 - **Also in the browser:** the "My world" button never touches the globe at any scroll position; the scroll line is complete at the top, half at the middle, gone at the bottom, and over no text at every stop, wide and narrow.
 - **By eye, with Seb:** the splash, the equalizer, the buttons and the car.
+
+## Second round from Seb (after Tasks 1 and 2)
+
+These replace earlier choices where they differ:
+
+1. The "My world" button is removed. The cyberpunk world only comes with a mouse hover over the globe; touch and keyboard don't get it, and that is fine.
+2. From Work to Tech stack the blob keeps its Work form (the X) instead of becoming a drop. It still falls like water and splashes flat into the line.
+3. The principles in "How I build" lose their big letter.
+4. The play button gets no background color, only a thin border in the text color around the icon.
+5. The shape at Music is not in the accent color, also not as an equalizer.
