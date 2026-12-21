@@ -102,3 +102,53 @@ for (const size of narrowSizes) {
 		expect(checked).toBeGreaterThan(3)
 	})
 }
+
+// The box of everything the shape has drawn, in pixels. The page is hidden, so everything that is not the page color is the shape.
+const getShapeBox = async page => {
+	const { data, info } = await sharp(await page.screenshot()).raw().toBuffer({ resolveWithObject: true })
+	const { width, height, channels } = info
+	const isShape = index => [0, 1, 2].some(channel => Math.abs(data[index + channel] - data[channel]) > 6)
+	let [left, top, right, bottom] = [width, height, -1, -1]
+	for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+		if (!isShape((y * width + x) * channels)) continue
+		left = Math.min(left, x)
+		right = Math.max(right, x)
+		top = Math.min(top, y)
+		bottom = Math.max(bottom, y)
+	}
+	return { left, top, right, bottom, width, height }
+}
+
+for (const size of [...narrowSizes, { width: 820, height: 1180 }]) {
+	test(`the shape stays in view and moves along with the scroll from Clothing to Cars at ${size.width}×${size.height}`, async ({ page }) => {
+		test.skip((page.viewportSize().width === 390) !== (size.width === 390), "is for the other project")
+		test.slow()
+		await page.setViewportSize(size)
+		await page.goto("/")
+		await page.locator("html[data-shape]").waitFor()
+		await page.addStyleTag({ content: "header, main { opacity: 0 }" })
+		let last
+		let steps = 0
+		for (let progress = 5; progress <= 6.001; progress += .02) {
+			await goToProgress(page, Math.round(progress * 100) / 100)
+			const box = await getShapeBox(page)
+			const at = progress.toFixed(2)
+			// the whole shape is on the screen: nothing of it touches the top or the bottom (the car is wider than the cloth)
+			expect.soft(box.right, `a shape at ${at}`).toBeGreaterThan(0)
+			expect.soft(box.top, `top at ${at}`).toBeGreaterThan(0)
+			expect.soft(box.bottom, `bottom at ${at}`).toBeLessThan(box.height - 1)
+			if (last) {
+				// a step of the scroll is 2% of a stop, the shape moves at most this part of the screen
+				for (const side of ["top", "bottom"])
+					expect.soft(Math.abs(box[side] - last[side]) / box.height, `${side} at ${at}`).toBeLessThanOrEqual(.15)
+				for (const side of ["left", "right"])
+					expect.soft(Math.abs(box[side] - last[side]) / box.width, `${side} at ${at}`).toBeLessThanOrEqual(.3)
+			}
+			// At 195 wide the text already lies over the cloth at rest (as before this task), so the shape has no room to
+			// leave it smoothly: its first step is not measured.
+			last = size.width < 250 && progress < 5.01 ? undefined : box
+			steps++
+		}
+		expect(steps).toBeGreaterThan(40)
+	})
+}

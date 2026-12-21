@@ -10,7 +10,7 @@ import { clamp } from "./numbers.js"
 import { nextOpening, startOpening } from "./opening.js"
 import { createMarks } from "./marks.js"
 import { loadCar } from "./model.js"
-import { findLift, getClearY, mixFall, mixPassing, mixPoses } from "./path.js"
+import { getClearY, mixFall, mixPassing, mixPoses, mixTuck } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { hasScrolledSince, keepPlace, showShape } from "./place.js"
 import { createProjects } from "./projects.js"
@@ -136,7 +136,9 @@ function start(
 	// the switch only does something while the shape runs
 	if (musicView) musicView.hidden = false
 
-	const passedTexts = stops.map(({ passing, falling }) => {
+	// the narrow screen has the most text to pass: Clothing only passes its text there
+	const passedTexts = stops.map((_, index) => {
+		const { passing, falling } = getStop(index, true)
 		const { text } = passing ?? falling ?? {}
 		return text && [...document.querySelectorAll(text)]
 	})
@@ -280,25 +282,21 @@ function start(
 		const start = getPose(from)
 		const end = getPose(to)
 		const { movesFirst, passing, form } = getStop(from, narrowScreen.matches)
-		if (!passing) return liftOverText(from, mixPoses(movesFirst, start, end, whole), start)
+		if (!passing) return mixPoses(movesFirst, start, end, whole)
 		const getWidth = name => forms[formIndexes[name]].width
-		return mixPassing(
-			passing, { ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }, whole,
-			getTextRight(from), getScreen()
-		)
+		const [first, last] = [{ ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }]
+		if (passing.tucks) return mixTuck(passing, first, last, whole, getNearText(from, start), getTextRight(from), getScreen())
+		return mixPassing(passing, first, last, whole, getTextRight(from), getScreen())
 	}
 
-	// On a narrow screen the text of Clothing is as wide as the screen and rises through the cloth, so the shape goes up
-	// ahead of it and comes back when it is gone. start: the cloth.
-	function liftOverText(from, pose, start) {
-		if (from !== clothing || !narrowScreen.matches) return pose
-		const [heading, text] = ["h3", "p"].map(name => stopElements[from].querySelector(name).getBoundingClientRect())
+	// Where the top of the rising text is, and where it is when it reaches the shape that waits at this stop, in pixels.
+	function getNearText(from, start) {
+		const top = Math.min(...passedTexts[from].map(text => text.getBoundingClientRect().top))
 		const pixels = canvas.clientHeight / 2 / HALF_HEIGHT
-		// the shadow below the cloth is part of the room it needs
 		const half = start.scale * forms[formIndexes[stops[from].form]].height * pixels / 2
-		const middle = (1 - start.y / HALF_HEIGHT) / 2 * canvas.clientHeight
-		const lift = findLift({ bottom: middle + half }, { top: heading.top, bottom: text.bottom }, 32 + half / 2, innerHeight * .3)
-		return { ...pose, y: pose.y + lift / pixels }
+		const bottom = (1 - start.y / HALF_HEIGHT) / 2 * canvas.clientHeight + half
+		// the shadow below the cloth is part of the room it needs
+		return { top, limit: bottom + 32 + half / 2 }
 	}
 
 	// the right side of the text that the shape passes on its way from this stop, in pixels

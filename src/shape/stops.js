@@ -83,7 +83,14 @@ const narrow = {
 	// the names of the projects are below the blob, it has to go aside before they reach it
 	work: { falling: { text: ".work-more, #stack h2", aside: [0, .05] } },
 	music: { at: [0, .3], size: 1, fit: 1.9 },
-	clothing: { at: [0, .24], size: .85, fit: .8 },
+	// the text is as wide as the screen and rises through the place of the cloth, so the cloth goes aside and gets small
+	// when the text comes near (dodges), and stays there until the text has gone, and then becomes the cover over the car. Cloth and car are at the same height, so the height
+	// has no part of its own: middle, down and arrive are the very end of the way.
+	clothing: {
+		at: [0, .24], size: .85, fit: .8, passing: {
+			text: "#clothing h3, #clothing p", change: [.6, 1], tucks: true, home: [.6, .95]
+		}
+	},
 	cars: { at: [0, .24], size: 1.2, fit: .88 }
 }
 
