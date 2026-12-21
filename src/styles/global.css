@@ -62,18 +62,16 @@ main {
 	position: relative;
 }
 
-/* The line of a link and of a project name: a soft line at rest. On hover it wipes away to the right while an accent line
-   is drawn from the left. It is a background and not an underline, because an underline can't move. The text keeps its
-   color: the accent is below 4.5:1 on the dark page. Links are centered in their box, the inline name in a button is
-   not, so they have their own place for the line. */
+/* The line of a link and of a project name: none at rest. On hover an accent line is drawn from the left. It is a
+   background and not an underline, because an underline can't move. The text keeps its color: the accent is below 4.5:1
+   on the dark page. Links are centered in their box, the inline name in a button is not, so they have their own place
+   for the line. */
 a,
 .link-line {
 	--line-y: calc(50% + 0.55em);
 	color: inherit;
 	text-decoration: none;
-	background:
-		linear-gradient(var(--color-accent), var(--color-accent)) 0 var(--line-y) / 0 1px no-repeat,
-		linear-gradient(var(--color-soft), var(--color-soft)) 100% var(--line-y) / 100% 1px no-repeat;
+	background: linear-gradient(var(--color-accent), var(--color-accent)) 0 var(--line-y) / 0 1px no-repeat;
 	-webkit-box-decoration-break: clone;
 	box-decoration-break: clone;
 }
@@ -85,7 +83,7 @@ a,
 
 a:hover,
 button:hover .link-line {
-	background-size: 100% 1px, 0 1px;
+	background-size: 100% 1px;
 }
 
 /* the ring: it comes from a bit further out, with the same rounded corners everywhere. :where, so the rules of a

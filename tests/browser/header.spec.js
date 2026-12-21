@@ -95,24 +95,23 @@ for (const zoom of [1, 2]) {
 	})
 }
 
-// The links of the header have no line at rest, other links have one. The hover and focus of Task 9 stay.
+// No link has a line at rest, the header neither. The hover and focus of Task 9 stay.
 const getSizes = locator => locator.evaluate(item => getComputedStyle(item).backgroundSize)
 
-test("the links of the header have no line at rest, the accent line still comes on hover", async ({ page }) => {
+test("no link has a line at rest, the accent line comes on hover", async ({ page }) => {
 	await page.setViewportSize({ width: 1440, height: 900 })
 	await page.goto("/")
 	for (const link of await page.locator("header a").all()) {
-		// the accent layer and the soft layer: both have no width
-		expect(await getSizes(link), await link.textContent()).toMatch(/^0(px)? 1px, 0(px)? 1px$/)
+		expect(await getSizes(link), await link.textContent()).toMatch(/^0(px)? 1px$/)
 	}
-	// a link in the page keeps its line
+	// a link in the page neither
 	const contact = page.locator("#contact a").first()
 	await contact.scrollIntoViewIfNeeded()
-	expect(await getSizes(contact)).toMatch(/^0(px)? 1px, 100% 1px$/)
+	expect(await getSizes(contact)).toMatch(/^0(px)? 1px$/)
 	const link = page.locator("header nav a").first()
 	await link.hover()
 	await page.waitForTimeout(600)
-	expect(await getSizes(link)).toMatch(/^100% 1px, 0(px)? 1px$/)
+	expect(await getSizes(link)).toBe("100% 1px")
 })
 
 test("the links of the header keep the ring of the keyboard", async ({ page }) => {
