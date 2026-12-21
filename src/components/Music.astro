@@ -48,7 +48,10 @@ const songs = await getSongs()
 									<span class="song-title">{title}</span>
 									<span class="song-artist">{artist}</span>
 								</label>
-								<a href={appleMusicUrl} aria-label={`${title} on Apple Music`}>Apple Music</a>
+								<!-- an arrow up to the right, no words: the name says where it goes -->
+								<a href={appleMusicUrl} aria-label={`Listen to ${title} by ${artist} on Apple Music`}>
+									<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
+								</a>
 							</li>
 						))}
 					</ul>
@@ -284,10 +287,34 @@ const songs = await getSongs()
 		}
 	}
 
+	/* the arrow: a thin line in the text color, a square target of 2.75rem. No line under it, it turns accent on hover. */
 	.songs a {
 		display: inline-flex;
 		align-items: center;
+		justify-content: center;
+		min-width: 2.75rem;
 		min-height: 2.75rem;
+	}
+
+	.songs a svg {
+		width: 1em;
+		height: 1em;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.25;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	.songs a:hover {
+		background-size: 0 1px;
+		color: var(--color-accent);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.songs a {
+			transition: color 0.2s, var(--ring-transition);
+		}
 	}
 
 	/* a small screen: every row the same, the artist under the title and the link under that */
@@ -312,8 +339,9 @@ const songs = await getSongs()
 			grid-column: 2;
 		}
 
+		/* the arrow itself, not its square target, is under the title */
 		.songs a {
-			margin-left: 1.25rem;
+			margin-left: 0.375rem;
 		}
 	}
 </style>

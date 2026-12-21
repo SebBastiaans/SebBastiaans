@@ -132,3 +132,46 @@ test("shows the email address as a link and as text at Contact", async ({ page }
 	await expect(link).toBeVisible()
 	await expect(link).toHaveText("sebbastiaans@gmail.com")
 })
+
+for (const javaScriptEnabled of [true, false]) {
+	test(`the Apple Music link is an arrow with the name of its song, a big target${javaScriptEnabled ? "" : ", also without JavaScript"}`, async ({ browser, baseURL }) => {
+		const context = await browser.newContext({ javaScriptEnabled })
+		const page = await context.newPage()
+		await page.goto(baseURL)
+		test.skip(await page.locator("audio").count() === 0, "this build has no songs")
+		const links = page.locator(".songs li a[href*='music.apple.com']")
+		await expect(links).toHaveCount(3)
+		for (const [index, link] of (await links.all()).entries()) {
+			await expect(link).toBeVisible()
+			// the arrow is the only thing to see: no words
+			expect((await link.innerText()).trim()).toBe("")
+			await expect(link.locator("svg")).toHaveCount(1)
+			const name = await link.evaluate(item => item.getAttribute("aria-label") ?? item.textContent.trim())
+			expect(name).toMatch(/^Listen to .+ by .+ on Apple Music$/)
+			expect(name).toContain(await page.locator(".songs .song-title").nth(index).innerText())
+			expect(name).toContain(await page.locator(".songs .song-artist").nth(index).innerText())
+			const box = await link.boundingBox()
+			expect(box.width).toBeGreaterThanOrEqual(43.9)
+			expect(box.height).toBeGreaterThanOrEqual(43.9)
+			const { color, size, stroke, line } = await link.evaluate(item => {
+				const icon = item.querySelector("svg")
+				const { width, height } = icon.getBoundingClientRect()
+				return { color: getComputedStyle(item).color, size: [width, height], stroke: getComputedStyle(icon).stroke, line: getComputedStyle(item).backgroundSize }
+			})
+			expect(Math.abs(size[0] - parseFloat(await link.evaluate(item => getComputedStyle(item).fontSize)))).toBeLessThan(4)
+			expect(stroke).toBe(color)
+			expect(line).toMatch(/^0(px)? 1px$/)
+		}
+		await context.close()
+	})
+}
+
+test("the Apple Music arrow turns accent on hover", async ({ page }) => {
+	await openPage(page)
+	const link = page.locator(".songs li a").first()
+	await link.scrollIntoViewIfNeeded()
+	const before = await link.evaluate(item => getComputedStyle(item).color)
+	await link.hover()
+	await expect(link).toHaveCSS("color", "rgb(58, 100, 92)")
+	expect(before).not.toBe("rgb(58, 100, 92)")
+})
