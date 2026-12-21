@@ -1195,3 +1195,46 @@ test("there are no previews below 1200px and no request for them", async ({ page
 	}
 	expect(sources).toHaveLength(8)
 })
+
+// The names of the projects stand on one line, the words next to each other, and fit in the screen
+for (const size of [{ width: 1440, height: 900 }, { width: 390, height: 844 }, { width: 320, height: 568 }, { width: 1024, height: 700 }, { width: 820, height: 1180 }]) {
+	test(`the names of the projects are on one line and in view at ${size.width}×${size.height}`, async ({ page }) => {
+		test.skip((page.viewportSize().width === 390) !== (size.width === 390), "is for the other project")
+		await page.setViewportSize(size)
+		await openWork(page)
+		const found = await page.locator(".branch").evaluateAll(items => items.map(item => {
+			const { left, right } = item.getBoundingClientRect()
+			return { name: item.textContent, left, right, wrap: getComputedStyle(item).whiteSpace }
+		}))
+		expect(found).toHaveLength(4)
+		for (const { name, left, right, wrap } of found) {
+			expect(wrap, name).toBe("nowrap")
+			expect(left, `${name} starts in view`).toBeGreaterThanOrEqual(0)
+			expect(right, `${name} ends in view`).toBeLessThanOrEqual(size.width)
+		}
+		// the lines of the text inside the button: a button has a minimum height
+		const lines = await page.locator(".branch .link-line").evaluateAll(items => items.map(item => {
+			const range = document.createRange()
+			range.selectNodeContents(item)
+			return [item.textContent, range.getClientRects().length]
+		}))
+		for (const [name, count] of lines) expect(count, `${name} is one line`).toBe(1)
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "no horizontal scroll").toBe(true)
+	})
+}
+
+test("the names of the projects in the plain list are on one line", async ({ browser, baseURL }) => {
+	const context = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 320, height: 568 } })
+	const page = await context.newPage()
+	await page.goto(baseURL)
+	const lines = await page.locator(".project h3").evaluateAll(items => items.map(item => {
+		const range = document.createRange()
+		range.selectNodeContents(item)
+		return [item.textContent, range.getClientRects().length, item.getBoundingClientRect().right]
+	}))
+	for (const [name, count, right] of lines) {
+		expect(count, `${name} is one line`).toBe(1)
+		expect(right).toBeLessThanOrEqual(320)
+	}
+	await context.close()
+})

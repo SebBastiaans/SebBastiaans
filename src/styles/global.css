@@ -291,11 +291,6 @@ html:is([data-shape="running"], [data-shape-early]) section + section {
 	   left between the name and the margin of the page, at most 14rem. No preview in an open project. */
 	@media (hover: hover) and (pointer: fine) and (width >= 1200px) {
 		@supports (anchor-name: --a) {
-			/* a long name takes two lines, so the image has the room next to it */
-			html:is([data-shape="running"], [data-shape-early]) .branch {
-				max-width: 10rem;
-			}
-
 			/* like the images of the projects, they wait until the shape is at Work. And not while the blob is on its way
 			   back from a project: the name has the focus again, but the blob and the image are not in place yet. */
 			html:is([data-shape="running"], [data-shape-early])[data-images]:not([data-project], :has(.shape:not([data-open="0"]))) .project-preview {
@@ -451,7 +446,7 @@ html:is([data-shape="running"], [data-shape-early]) section + #contact {
 /* the buttons at the ends of the branches, or the image with the text next to it */
 @media screen and (width >= 800px) {
 	html:is([data-shape="running"], [data-shape-early]) .work-stage {
-		--blob-width: min(44rem, var(--stage-width) - 20rem, 75svh);
+		--blob-width: min(44rem, var(--stage-width) - 25rem, 75svh);
 	}
 
 	html:is([data-shape="running"], [data-shape-early]) .blob {

@@ -181,7 +181,6 @@ for (const size of centredSizes) {
 			const headingTop = await page.locator("#interests").evaluate(item => item.getBoundingClientRect().top)
 			const middle = (box.top + box.bottom) / 2
 			const target = Math.min(box.height / 2, headingTop - 24 - (box.bottom - box.top) / 2)
-			console.log(`${view} ${size.width}x${size.height}: ${box.top}-${box.bottom}, middle ${middle}, target ${target}, heading ${headingTop}`)
 			expect(Math.abs(middle - target) / box.height, "its middle is the middle of the screen, or the middle of the room above the text").toBeLessThanOrEqual(.05)
 			expect(box.bottom, "above the heading").toBeLessThanOrEqual(headingTop)
 		})
