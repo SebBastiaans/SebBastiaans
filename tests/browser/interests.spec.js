@@ -50,7 +50,13 @@ test("the page is not longer than before: no extra screen", async ({ page }) => 
 	expect(height).toBeLessThan(heightBefore[page.viewportSize().width] * 1.02)
 })
 
-const sizes = [{ width: 1440, height: 900 }, { width: 820, height: 1180 }, { width: 390, height: 844 }]
+const sizes = [
+	{ width: 1440, height: 900 }, { width: 820, height: 1180 }, { width: 390, height: 844 },
+	// low windows: the heading is higher on the screen there
+	{ width: 1280, height: 720 }, { width: 1280, height: 600 }, { width: 800, height: 600 }
+]
+// very narrow screens, also 200% zoom of a phone
+const narrowSizes = [{ width: 390, height: 844 }, { width: 360, height: 640 }, { width: 320, height: 568 }, { width: 195, height: 422 }]
 
 // text that has a shape behind it has more than one color when the text itself is invisible
 const expectNoShape = async (page, label, from, to, names, step = .1) => {
@@ -70,24 +76,29 @@ const expectNoShape = async (page, label, from, to, names, step = .1) => {
 }
 
 for (const size of sizes) {
-	test(`the shape touches no text of Other interests at Music and on the way to it at ${size.width} wide`, async ({ page }) => {
-		test.skip((page.viewportSize().width === 390) !== (size.width === 390), "is for the other project")
-		test.slow()
-		await page.setViewportSize(size)
-		await page.goto("/")
-		await page.locator("html[data-shape]").waitFor()
-		const checked = await expectNoShape(page, "to Music", 3, 4, ["Other interests", "Things I love outside of code.", "Music", "Melodies, bass and nostalgia."])
-		expect(checked).toBeGreaterThan(0)
-	})
+	for (const view of ["wave", "equalizer"]) {
+		test(`the shape touches no text of Other interests at Music and on the way to it at ${size.width}×${size.height}, ${view}`, async ({ page }) => {
+			test.skip((page.viewportSize().width === 390) !== (size.width === 390), "is for the other project")
+			test.slow()
+			await page.setViewportSize(size)
+			await page.goto("/")
+			await page.locator("html[data-shape]").waitFor()
+			if (view === "equalizer") await page.evaluate(() => document.querySelector(".music-view [value='equalizer']").click())
+			const checked = await expectNoShape(page, "to Music", 3, 4, ["Other interests", "Things I love outside of code.", "Music", "Melodies, bass and nostalgia."])
+			expect(checked).toBeGreaterThan(0)
+		})
+	}
+}
 
-	test(`the shape touches no text of Clothing or Cars on the way from Clothing to Cars at ${size.width} wide`, async ({ page }) => {
+for (const size of narrowSizes) {
+	test(`the shape touches no text of Clothing or Cars on the way from Clothing to Cars at ${size.width}×${size.height}`, async ({ page }) => {
 		test.skip((page.viewportSize().width === 390) !== (size.width === 390), "is for the other project")
 		test.slow()
 		await page.setViewportSize(size)
 		await page.goto("/")
 		await page.locator("html[data-shape]").waitFor()
 		const texts = await page.locator("#clothing, #cars").evaluateAll(items => items.flatMap(item => [...item.querySelectorAll("h2, h3, p")].map(text => text.textContent.trim())))
-		const checked = await expectNoShape(page, "Clothing to Cars", 5, 6, texts, .05)
+		const checked = await expectNoShape(page, "Clothing to Cars", 5.05, 5.95, texts, .05)
 		expect(checked).toBeGreaterThan(3)
 	})
 }

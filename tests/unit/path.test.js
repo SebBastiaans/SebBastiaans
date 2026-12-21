@@ -90,10 +90,10 @@ test("the shape stays above text that rises through it, and comes back when the 
 	assert.equal(findLift(shape, { top: 600, bottom: 700 }, 50, 200), 0)
 	// the text comes close: the shape keeps the margin
 	assert.equal(findLift(shape, { top: 420, bottom: 520 }, 50, 200), 30)
-	// the text is high up: the shape is just off the screen
-	assert.equal(findLift(shape, { top: 10, bottom: 110 }, 50, 200), 400)
+	// the text is high up: the shape is off the screen, with room for its shadow
+	assert.equal(findLift(shape, { top: 10, bottom: 110 }, 50, 200), 440)
 	// the text is gone: the shape is back, and halfway while the text is halfway
 	assert.equal(findLift(shape, { top: -300, bottom: -200 }, 50, 200), 0)
 	assert.ok(findLift(shape, { top: -200, bottom: -100 }, 50, 200) > 0)
-	assert.ok(findLift(shape, { top: -200, bottom: -100 }, 50, 200) < 400)
+	assert.ok(findLift(shape, { top: -200, bottom: -100 }, 50, 200) < 450)
 })

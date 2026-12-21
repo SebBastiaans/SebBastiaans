@@ -19,7 +19,8 @@ const blob = measureBlob(WATER_ARMS)
 const BAR_WIDTH = .25
 const EQUALIZER_HEIGHT = 1.5
 
-// name: also the name of the function in the shader. width: how wide that function makes the form.
+// name: also the name of the function in the shader. width: how wide that function makes the form. height: how high, for
+// the forms that have to stay clear of text, see getClearY() in path.js.
 // isClosed: the left and right side of the grid meet, like on a ball. Between two of those the shape never opens.
 export const forms = [
 	{ name: "sphere", width: 2, isClosed: true, source: sphere },
@@ -38,13 +39,13 @@ ${water}`
 	{ name: "wave", width: 5.2, source: wave },
 	// the wave, or the equalizer when the visitor chooses it. It uses the wave, so it comes after it.
 	{
-		name: "music", width: 5.2, source: `
+		name: "music", width: 5.2, height: 1.4, source: `
 const float BAR_WIDTH = ${BAR_WIDTH.toFixed(8)};
 const float EQUALIZER_HEIGHT = ${EQUALIZER_HEIGHT.toFixed(8)};
 const float MUSIC_LEAN = ${stops.find(({ name }) => name === "music").turn[0].toFixed(8)};
 ${equalizer}`
 	},
-	{ name: "cloth", width: 1.9, source: cloth },
+	{ name: "cloth", width: 1.9, height: 2.3, source: cloth },
 	{ name: "car", width: 3.9, source: car },
 	// the cover over the real car, as long as the car of the formula
 	{ name: "cover", width: 3.9, source: cover }

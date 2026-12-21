@@ -7,6 +7,7 @@ import { mix } from "./numbers.js"
 // globe: from 0 to 1, how much of the globe is drawn on the sphere. Only intro and about have it.
 // A tracked stop takes its place and size from an element in the page, so it has no at, size and fit. It is the element
 // of the stop, or the one in `element`.
+// clear: the element of the text above which the shape stays at rest, also on a low screen.
 // movesFirst: on its way to the next stop the shape first moves up or down and then changes its form, so only a thin
 // line passes the text there. Without it both happen at the same time. Instead of true it can be the part of the way in
 // which the height changes, then it waits until the text below the line has gone by: the form still changes in the second half.
@@ -27,7 +28,7 @@ const intro = {
 	color: { light: "#dcdeda", dark: "#b9bfba" }, material: [0, 0, 0, .15], shadow: .2, floor: -1.35, globe: 1
 }
 const music = {
-	name: "music", form: "music", at: [0, .3], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
+	name: "music", form: "music", clear: "#interests", at: [0, .3], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
 	color: intro.color, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
 }
 

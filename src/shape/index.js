@@ -10,7 +10,7 @@ import { clamp } from "./numbers.js"
 import { nextOpening, startOpening } from "./opening.js"
 import { createMarks } from "./marks.js"
 import { loadCar } from "./model.js"
-import { findLift, mixFall, mixPassing, mixPoses } from "./path.js"
+import { findLift, getClearY, mixFall, mixPassing, mixPoses } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { hasScrolledSince, keepPlace, showShape } from "./place.js"
 import { createProjects } from "./projects.js"
@@ -259,11 +259,19 @@ function start(
 	function getPose(index) {
 		const stop = getStop(index, narrowScreen.matches, lowScreen.matches, isCovered())
 		if (stop.isTracked) return toPose(snapToPixels(formElements[index].getBoundingClientRect()), stop.form)
-		return {
-			x: stop.at[0] * halfWidth,
-			y: stop.at[1] * HALF_HEIGHT,
-			scale: Math.min(stop.size, stop.fit * 2 * halfWidth / forms[formIndexes[stop.form]].width)
-		}
+		const { width, height } = forms[formIndexes[stop.form]]
+		const scale = Math.min(stop.size, stop.fit * 2 * halfWidth / width)
+		return { x: stop.at[0] * halfWidth, y: getClearedY(index, stop, scale * height), scale }
+	}
+
+	// the height of a stop, or higher when its text is in the way. The text is where it is when the stop is in the middle of
+	// the screen, wherever the page is now.
+	function getClearedY(index, { clear, at }, shapeHeight) {
+		const y = at[1] * HALF_HEIGHT
+		if (!clear) return y
+		const [section, text] = [stopElements[index], document.querySelector(clear)].map(element => element.getBoundingClientRect())
+		const textTop = innerHeight / 2 + text.top - (section.top + section.height / 2)
+		return getClearY(y, shapeHeight, textTop, 24, { height: canvas.clientHeight, halfHeight: HALF_HEIGHT })
 	}
 
 	function getPath(from, to, whole) {
@@ -281,14 +289,15 @@ function start(
 	}
 
 	// On a narrow screen the text of Clothing is as wide as the screen and rises through the cloth, so the shape goes up
-	// ahead of it and comes back when it is gone. start: the cloth, its height is a little more than its width.
+	// ahead of it and comes back when it is gone. start: the cloth.
 	function liftOverText(from, pose, start) {
 		if (from !== clothing || !narrowScreen.matches) return pose
 		const [heading, text] = ["h3", "p"].map(name => stopElements[from].querySelector(name).getBoundingClientRect())
 		const pixels = canvas.clientHeight / 2 / HALF_HEIGHT
-		const half = start.scale * forms[formIndexes[stops[from].form]].width * pixels * .65
+		// the shadow below the cloth is part of the room it needs
+		const half = start.scale * forms[formIndexes[stops[from].form]].height * pixels / 2
 		const middle = (1 - start.y / HALF_HEIGHT) / 2 * canvas.clientHeight
-		const lift = findLift({ bottom: middle + half }, { top: heading.top, bottom: text.bottom }, 64, innerHeight * .3)
+		const lift = findLift({ bottom: middle + half }, { top: heading.top, bottom: text.bottom }, 32 + half / 2, innerHeight * .3)
 		return { ...pose, y: pose.y + lift / pixels }
 	}
 

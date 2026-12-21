@@ -55,10 +55,18 @@ export function mixPassing(parts, start, end, whole, textRight, screen) {
 // shape: the bottom in pixels where it is. text: its top and bottom. margin: the room between them. descent: the distance of
 // the text above the screen in which the shape comes back.
 export function findLift(shape, text, margin, descent) {
-	// the text is below the shape, or overlaps it: the shape stays above the text, at most just off the screen
-	const above = Math.min(Math.max(0, shape.bottom - (text.top - margin)), shape.bottom)
+	// the text is below the shape, or overlaps it: the shape stays above the text, at most off the screen with its shadow
+	const above = Math.min(Math.max(0, shape.bottom - (text.top - margin)), shape.bottom + margin)
 	// the text has gone: the shape comes back
 	return above * (1 - findPart(-text.bottom / descent, [0, 1]))
+}
+
+// The height of the middle of a shape that stays clear of the text below it: as high as it was, or higher when the text is
+// in the way. textTop: in pixels from the top of the screen. shapeHeight: in the units of the shape on the screen. margin: pixels.
+export function getClearY(y, shapeHeight, textTop, margin, { height, halfHeight }) {
+	const pixels = height / 2 / halfHeight
+	const bottom = (1 - y / halfHeight) / 2 * height + shapeHeight / 2 * pixels
+	return y + Math.max(0, bottom - (textTop - margin)) / pixels
 }
 
 // Straight to the next stop. movesFirst: see stops.js
