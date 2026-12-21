@@ -83,5 +83,5 @@ test("the song has an audio element, a play button that JavaScript shows and an 
 	test.skip(await page.locator("#music audio").count() === 0, "built without the song")
 	await expect(page.locator("#music audio")).toHaveCount(1)
 	await expect(page.locator("#music .play")).toBeVisible()
-	await expect(page.locator("#music a[href*='music.apple.com']")).toBeVisible()
+	await expect(page.locator("#music a[href*='music.apple.com']")).toHaveCount(3)
 })

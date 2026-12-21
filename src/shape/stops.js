@@ -82,6 +82,9 @@ const narrow = {
 	},
 	// the names of the projects are below the blob, it has to go aside before they reach it
 	work: { falling: { text: ".work-more, #stack h2", aside: [0, .05] } },
+	// the three songs make Music higher, so the way from Tech stack is longer: the height changes a bit later, or the shape
+	// would touch the last text of Tech stack
+	stack: { movesFirst: [.7, 1] },
 	music: { at: [0, .3], size: 1, fit: 1.9 },
 	clothing: { at: [0, .24], size: .85, fit: .8 },
 	cars: { at: [0, .24], size: 1.2, fit: .88 }

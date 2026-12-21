@@ -13,10 +13,10 @@ export function loudness(spectrum, hertzPerBin, from, to) {
 // dB extra for every octave above the lowest band of the equalizer, see getLevels
 const SLOPE_PER_OCTAVE = 1.5
 
-// Connects the song to the button and to the loudness of the shape.
+// Connects the song to the button and to the loudness of the shape. songs: the radio group of the songs, if there is one.
 // getBands: loudness of the bass, mids and highs, or null when nothing plays.
 // getLevels: loudness of every band of the equalizer, or null when nothing plays.
-export function createSound(audio, button) {
+export function createSound(audio, button, songs) {
 	const listeners = new AbortController()
 	const { signal } = listeners
 	let context
@@ -70,6 +70,23 @@ export function createSound(audio, button) {
 		}
 	}
 
+	// the chosen song: the one of the radio group, which Music.astro starts with the first one checked
+	const getChoices = () => [...(songs?.querySelectorAll("input[type='radio']") ?? [])]
+
+	// Sets the song of the element. The element stays the same, so its connection to the analysers stays too.
+	async function choose(input, { keepPlaying }) {
+		if (audio.getAttribute("src") === input.dataset.preview) return
+		audio.src = input.dataset.preview
+		showLabel()
+		if (!keepPlaying) return
+		try {
+			await audio.play()
+		} catch {
+			// chosen again while it was loading, or the song can't load: the events set the label
+		}
+		showLabel()
+	}
+
 	async function toggle() {
 		if (isPlaying()) return audio.pause()
 		if (!context && !hasNoWebAudio) connect()
@@ -116,7 +133,21 @@ export function createSound(audio, button) {
 	const observer = new IntersectionObserver(([entry]) => entry.isIntersecting || audio.pause())
 	observer.observe(audio.closest("section"))
 
-	for (const name of ["play", "pause", "ended", "error"]) audio.addEventListener(name, showLabel, { signal })
+	// emptied: a new src pauses the element without a pause event
+	for (const name of ["play", "pause", "ended", "error", "emptied"]) audio.addEventListener(name, showLabel, { signal })
+
+	songs?.addEventListener("change", ({ target }) => choose(target, { keepPlaying: isPlaying() }), { signal })
+	// at the end the next song starts, and after the last one it stops
+	audio.addEventListener("ended", () => {
+		const choices = getChoices()
+		const next = choices[choices.findIndex(input => input.checked) + 1]
+		if (!next) return
+		next.checked = true
+		choose(next, { keepPlaying: true })
+	}, { signal })
+	// the visitor may have chosen before this script ran
+	const chosen = getChoices().find(input => input.checked)
+	if (chosen) choose(chosen, { keepPlaying: false })
 	button.addEventListener("click", toggle, { signal })
 	showLabel()
 	button.hidden = false

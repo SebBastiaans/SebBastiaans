@@ -1,8 +1,8 @@
 ---
 import Interest from "./Interest.astro"
-import { getSong } from "../data/song.js"
+import { getSongs } from "../data/song.js"
 
-const song = await getSong()
+const songs = await getSongs()
 ---
 
 <Interest id="music" title="Music" text="Melodies, bass and nostalgia.">
@@ -12,10 +12,10 @@ const song = await getSong()
 		<p>Things I love outside of code.</p>
 	</Fragment>
 	{
-		song && (
+		songs.length > 0 && (
 			<>
 				<!-- a 30 second preview, played through the analyser of the shape, so it needs crossorigin -->
-				<audio src={song.previewUrl} crossorigin="anonymous" preload="none" />
+				<audio src={songs[0].previewUrl} crossorigin="anonymous" preload="none" />
 				<div class="music-controls">
 					<button type="button" class="play" hidden>
 						<span class="play-icon" aria-hidden="true">
@@ -37,7 +37,22 @@ const song = await getSong()
 						</label>
 					</fieldset>
 				</div>
-				<a href={song.appleMusicUrl}>What Goes Around...Comes Around</a>
+				<!-- without a script it is a list of names with their links; with one the names are a choice, see sound.js -->
+				<fieldset class="songs">
+					<legend>Song</legend>
+					<ul>
+						{songs.map(({ id, title, artist, previewUrl, appleMusicUrl }, index) => (
+							<li>
+								<label>
+									<input type="radio" name="song" value={id} data-preview={previewUrl} checked={index === 0} />
+									<span class="song-title">{title}</span>
+									<span class="song-artist">{artist}</span>
+								</label>
+								<a href={appleMusicUrl} aria-label={`${title} on Apple Music`}>Apple Music</a>
+							</li>
+						))}
+					</ul>
+				</fieldset>
 			</>
 		)
 	}
@@ -137,7 +152,7 @@ const song = await getSong()
 		display: none;
 	}
 
-	/* still read by screen readers: it says what the two options are for */
+	/* still read by screen readers: it says what the options are for */
 	legend {
 		position: absolute;
 		width: 1px;
@@ -187,8 +202,118 @@ const song = await getSong()
 	}
 
 	@media (prefers-reduced-motion: no-preference) {
-		.music-view input {
+		.music-view input,
+		.songs input {
 			transition: color 0.2s, var(--ring-transition);
+		}
+	}
+
+	/* the songs under each other: the same choice as the switch above, the chosen one in the text color with a filled
+	   circle. The Apple Music link stands at the right of its row. */
+	.songs {
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	.songs ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.songs li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0 1.5rem;
+	}
+
+	.songs label {
+		min-height: 3rem;
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 0.5rem;
+		color: var(--color-soft);
+		cursor: pointer;
+	}
+
+	.songs .song-title {
+		color: var(--color-soft);
+	}
+
+	.songs label:hover .song-title,
+	.songs label:has(:checked) .song-title {
+		color: var(--color-text);
+	}
+
+	.songs .song-artist {
+		color: var(--color-soft);
+	}
+
+	/* the circle is the radio button itself, as in the switch above */
+	.songs input {
+		appearance: none;
+		flex: none;
+		width: 0.75rem;
+		height: 0.75rem;
+		margin: 0 0.5rem 0 0;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+		color: var(--color-soft);
+		cursor: pointer;
+		will-change: transform;
+	}
+
+	.songs input:checked {
+		background: currentColor;
+		color: var(--color-text);
+	}
+
+	.songs label:hover input {
+		color: var(--color-accent);
+	}
+
+	/* without a script the choice would do nothing: only the names and their links */
+	@media (scripting: none) {
+		.songs input {
+			display: none;
+		}
+	}
+
+	.songs a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+	}
+
+	/* a small screen: every row the same, the artist under the title and the link under that */
+	@media (max-width: 40rem) {
+		.songs li {
+			display: block;
+		}
+
+		.songs label {
+			display: grid;
+			grid-template-columns: auto 1fr;
+			align-items: center;
+			gap: 0 0.5rem;
+		}
+
+		.songs input {
+			grid-row: 1 / span 2;
+			margin: 0;
+		}
+
+		.songs .song-artist {
+			grid-column: 2;
+		}
+
+		.songs a {
+			margin-left: 1.25rem;
 		}
 	}
 </style>

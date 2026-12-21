@@ -21,7 +21,7 @@ test("shows the button only when JavaScript runs", async ({ browser, baseURL }) 
 	await page.goto(baseURL)
 	test.skip(await page.locator("audio").count() === 0, "this build has no song")
 	await expect(page.locator(".play")).toBeHidden()
-	await expect(page.locator("a[href*='music.apple.com']")).toBeVisible()
+	await expect(page.locator("a[href*='music.apple.com']").first()).toBeVisible()
 	await context.close()
 })
 
@@ -39,9 +39,14 @@ test("plays and pauses", async ({ page }) => {
 })
 
 test("plays from the beginning after the end", async ({ page }) => {
-	const { audio, button } = await openPage(page, route => route.fulfill({
+	// the last song: after the others the next one would start, see songs.spec.js
+	await page.goto("/")
+	test.skip(await page.locator("audio").count() === 0, "this build has no song")
+	await page.route(await page.locator(".songs [data-preview]").last().getAttribute("data-preview"), route => route.fulfill({
 		body: makeWav(.5), contentType: "audio/wav", headers: { "access-control-allow-origin": "*" }
 	}))
+	await page.locator(".songs label").last().click()
+	const [audio, button] = [page.locator("audio"), page.locator(".play")]
 	await button.click()
 	await expect.poll(() => audio.evaluate(item => item.ended)).toBe(true)
 	await expect(button).toHaveText("Play")

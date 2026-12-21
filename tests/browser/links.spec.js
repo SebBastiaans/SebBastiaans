@@ -40,13 +40,14 @@ const targets = [
 	{ name: "a menu link", line: "header nav a >> nth=0", focus: "header nav a >> nth=0", noRest: true },
 	{ name: "a link in Contact", line: "#contact li a >> nth=0", focus: "#contact li a >> nth=0" },
 	{ name: "More on GitHub", line: ".work-more", focus: ".work-more" },
-	{ name: "the Apple Music link", line: ".music-controls ~ a", focus: ".music-controls ~ a" },
+	{ name: "the Apple Music link", line: ".songs li a >> nth=1", focus: ".songs li a >> nth=1" },
 	{ name: "a project name", line: ".branch >> nth=0 >> .link-line", focus: ".branch >> nth=0", work: true },
 	{ name: "a link in an opened project", line: ".project-details a >> nth=0", focus: ".project-details a >> nth=0", open: true },
 	{ name: "Close in an opened project", line: ".project-close:visible >> .link-line", focus: ".project-close:visible", open: true },
 	{ name: "the play button", focus: ".play" },
 	{ name: "the theme toggle", focus: ".theme-toggle" },
 	{ name: "the Wave and Equalizer switch", focus: ".music-view input >> nth=1" },
+	{ name: "the song choice", focus: ".songs input >> nth=1" },
 ]
 
 const prepare = async (page, target) => {
