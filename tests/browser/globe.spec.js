@@ -1,0 +1,287 @@
+import { test, expect } from "@playwright/test"
+import sharp from "sharp"
+import { createRotation, HALF_HEIGHT, rotate, toScreen } from "../../src/shape/camera.js"
+import { START_LONGITUDE, UTRECHT } from "../../src/shape/globe.js"
+import { collectErrors, goTo } from "./go-to.js"
+import { getGlobeOnScreen, getGlobePlace } from "./globe-place.js"
+
+const DEGREES = Math.PI / 180
+const STDEV = 8
+
+const getLongitude = page => page.locator(".shape").evaluate(canvas => Number(canvas.dataset.longitude))
+
+// where Utrecht is on the screen at the intro, in pixels, with the globe standing still and the mouse away
+const getUtrechtOnScreen = async page => {
+	const { stop, width, height, scale, center: [centerX, centerY] } = getGlobePlace(page)
+	const latitude = UTRECHT.latitude * DEGREES
+	const longitude = (UTRECHT.longitude - START_LONGITUDE) * DEGREES
+	const place = [Math.cos(latitude) * Math.sin(longitude), Math.sin(latitude), Math.cos(latitude) * Math.cos(longitude)]
+	// the globe leans, with its north towards the camera
+	const [x, y, z] = rotate(createRotation(...stop.turn), place).map(value => value * scale)
+	return toScreen([centerX + x, centerY + y, z], { width, height })
+}
+
+const waitForCyber = (page, value, timeout = 1000) => expect(page.locator(".shape")).toHaveAttribute("data-cyber", String(value), { timeout })
+
+const openPage = async page => {
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	await expect(page.locator(".shape")).toHaveAttribute("data-cyber")
+}
+
+// the middle of the pixels near the accent color of the page, inside a square of the screen, or null
+const findAccent = async (page, place, accent) => {
+	const clip = { x: Math.round(place.x - 40), y: Math.round(place.y - 40), width: 80, height: 80 }
+	const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+	let [count, sumX, sumY] = [0, 0, 0]
+	for (let index = 0; index < data.length; index += info.channels) {
+		// the sphere is gray: the accent is the only thing that is clearly green
+		if (accent.some((value, channel) => Math.abs(data[index + channel] - value) > 24) || data[index + 1] - data[index] < 30) continue
+		const pixel = index / info.channels
+		count++
+		sumX += clip.x + pixel % info.width + .5
+		sumY += clip.y + Math.floor(pixel / info.width) + .5
+	}
+	return count < 4 ? null : { x: sumX / count, y: sumY / count }
+}
+
+test("turns by itself, eastwards, in 60 seconds", async ({ page }) => {
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	const measure = () => page.evaluate(() => [Number(document.querySelector(".shape").dataset.longitude), performance.now()])
+	const [before, start] = await measure()
+	await page.waitForTimeout(1500)
+	const [after, end] = await measure()
+	const speed = (after - before) / ((end - start) / 1000)
+	// the place in front goes to the west: 6 degrees per second
+	expect(Math.abs(speed + 6)).toBeLessThan(2)
+})
+
+test("stands still with reduced motion", async ({ page }) => {
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	await expect(page.locator(".shape")).toHaveAttribute("data-longitude", "10")
+	await page.waitForTimeout(1200)
+	await expect(page.locator(".shape")).toHaveAttribute("data-longitude", "10")
+})
+
+for (const [scheme, accent] of [["light", [0x3a, 0x64, 0x5c]], ["dark", [0x4f, 0x82, 0x78]]]) {
+	test(`shows Utrecht at its place in ${scheme} mode`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
+		await page.goto("/")
+		await page.locator("html[data-shape]").waitFor()
+		await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+		await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+		const place = await getUtrechtOnScreen(page)
+		// the map loads after the first frame
+		await expect.poll(() => findAccent(page, place, accent)).not.toBeNull()
+		const found = await findAccent(page, place, accent)
+		expect(Math.abs(found.x - place.x)).toBeLessThan(6)
+		expect(Math.abs(found.y - place.y)).toBeLessThan(6)
+	})
+}
+
+test("is a plain sphere when the map fails", async ({ page }) => {
+	const errors = []
+	page.on("pageerror", error => errors.push(error.message))
+	// the failed request itself is logged by the browser, which is no error of the page
+	page.on("console", message => message.type() === "error" && !message.text().includes("Failed to load resource") && errors.push(message.text()))
+	const failed = []
+	page.on("requestfailed", request => failed.push(request.url()))
+	await page.emulateMedia({ reducedMotion: "reduce" })
+	// only the image of the land, which has a hash in its name
+	await page.route(/\/_astro\/land\.[^/]*\.png$/, route => route.abort())
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	await page.waitForFunction(() => document.querySelector(".shape").dataset.resting === "true")
+	await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+	const place = await getUtrechtOnScreen(page)
+	// the request was really aborted
+	await expect.poll(() => failed.length).toBe(1)
+	expect(failed[0]).toMatch(/land\.[^/]*\.png$/)
+	// the sphere is drawn, without land and without Utrecht
+	const { channels } = await sharp(await page.screenshot({ clip: { x: place.x - 20, y: place.y - 20, width: 40, height: 40 } })).stats()
+	// not the color of the page: the sphere is there
+	expect(channels.map(({ mean }) => Math.round(mean))).not.toEqual([0xf0, 0xf0, 0xec])
+	// dots would make the pixels differ a lot: a plain sphere changes only slowly
+	expect(channels[0].stdev).toBeLessThan(STDEV)
+	expect(await findAccent(page, place, [0x3a, 0x64, 0x5c])).toBeNull()
+	expect(errors).toEqual([])
+})
+
+test("keeps its longitude after a lost context", async ({ page }) => {
+	const errors = collectErrors(page)
+	await page.goto("/")
+	await page.locator("html[data-shape]").waitFor()
+	// away from where it starts, so a restart at the start would show
+	await page.waitForFunction(() => Number(document.querySelector(".shape").dataset.longitude) < 4)
+	await page.evaluate(() => new Promise(resolve => {
+		const canvas = document.querySelector(".shape")
+		canvas.addEventListener("webglcontextlost", () => resolve(), { once: true })
+		window.contextLoser = canvas.getContext("webgl2").getExtension("WEBGL_lose_context")
+		window.contextLoser.loseContext()
+	}))
+	await expect(page.locator(".shape")).not.toHaveAttribute("data-longitude")
+	await page.evaluate(() => window.contextLoser.restoreContext())
+	await expect(page.locator(".shape")).toHaveAttribute("data-longitude")
+	expect(await getLongitude(page)).toBeLessThan(4)
+	expect(errors).toEqual([])
+})
+
+test.describe("the cyberpunk globe", () => {
+	test("is on while the mouse is on the globe, also at About", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await openPage(page)
+		for (const stop of ["intro", "about"]) {
+			await goTo(page, stop)
+			const { x, y } = getGlobeOnScreen(page, stop === "intro" ? 0 : 1)
+			await page.mouse.move(x, y)
+			await waitForCyber(page, 1, 600)
+			await page.mouse.move(5, 5)
+			await waitForCyber(page, 0, 600)
+		}
+	})
+
+	test("follows the circle of the globe, not the square around it", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await openPage(page)
+		const { x, y, radius } = getGlobeOnScreen(page)
+		await page.mouse.move(x + radius * .8, y + radius * .8)
+		await page.waitForTimeout(700)
+		await waitForCyber(page, 0, 100)
+		await page.mouse.move(x - radius * .9, y)
+		await waitForCyber(page, 1, 600)
+	})
+
+	test("is drawn inside the circle that the page checks", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+		await openPage(page)
+		const { x, y, radius } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
+		await waitForCyber(page, 1)
+		await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+		const luminance = async (px, py) => {
+			const { channels } = await sharp(await page.screenshot({ clip: { x: Math.round(px), y: Math.round(py), width: 2, height: 2 } })).stats()
+			return channels.reduce((sum, { mean }) => sum + mean, 0) / 3
+		}
+		// outside the edge it is the page, inside it is nearly black
+		expect(await luminance(x - radius * 1.04, y)).toBeGreaterThan(230)
+		expect(await luminance(x - radius * .9, y - radius * .1)).toBeLessThan(110)
+	})
+
+	test("has no My world button, with or without a mouse", async ({ page }) => {
+		await openPage(page)
+		await expect(page.getByRole("button", { name: "My world" })).toHaveCount(0)
+		await expect(page.locator(".my-world")).toHaveCount(0)
+	})
+
+	test("a tap or the keyboard doesn't switch it on", async ({ page }) => {
+		await openPage(page)
+		const { x, y } = getGlobeOnScreen(page)
+		await page.evaluate(({ x, y }) => {
+			const options = { bubbles: true, clientX: x, clientY: y }
+			document.body.dispatchEvent(new PointerEvent("pointerdown", { ...options, pointerType: "touch" }))
+			document.body.dispatchEvent(new MouseEvent("click", options))
+		}, { x, y })
+		await page.keyboard.press("Tab")
+		await page.keyboard.press("Enter")
+		await page.waitForTimeout(700)
+		await waitForCyber(page, 0, 100)
+	})
+
+	test("turns 2.5 times as fast while it is on", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await openPage(page)
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
+		await waitForCyber(page, 1, 600)
+		const measure = () => page.evaluate(() => [Number(document.querySelector(".shape").dataset.longitude), performance.now()])
+		const [before, start] = await measure()
+		await page.waitForTimeout(1000)
+		const [after, end] = await measure()
+		// the place in front goes to the west: 15 degrees per second. The longitude jumps from -180 to 180 now and then.
+		const turned = ((after - before + 540) % 360) - 180
+		expect(Math.abs(turned / ((end - start) / 1000) + 15)).toBeLessThan(3)
+	})
+
+	test("does nothing at Music", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await openPage(page)
+		await goTo(page, "music")
+		// where the globe is at the intro: there it would switch on
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
+		await page.waitForTimeout(700)
+		await waitForCyber(page, 0, 100)
+	})
+
+	test("is there in the next frame with reduced motion, and the globe stays", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await page.emulateMedia({ reducedMotion: "reduce" })
+		await openPage(page)
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
+		await waitForCyber(page, 1, 300)
+		await page.waitForTimeout(500)
+		await expect(page.locator(".shape")).toHaveAttribute("data-longitude", "10")
+	})
+
+	test("has no button without WebGL2 either", async ({ page }) => {
+		await page.addInitScript(() => HTMLCanvasElement.prototype.getContext = () => null)
+		await page.goto("/")
+		await expect(page.locator("main")).toBeVisible()
+		await page.waitForTimeout(300)
+		await expect(page.locator(".my-world")).toHaveCount(0)
+	})
+
+	// a mouse on the globe with reduced motion, without a glitch: only the look
+	test("hovering works with reduced motion, without a glitch", async ({ page }) => {
+		test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+		await page.emulateMedia({ colorScheme: "light", reducedMotion: "reduce" })
+		await openPage(page)
+		const { x, y } = getGlobeOnScreen(page)
+		await page.mouse.move(x, y)
+		await waitForCyber(page, 1, 300)
+		await page.mouse.move(5, 5)
+		await waitForCyber(page, 0, 300)
+		// a glitch would move slices of the globe outside its circle. The page is light here: above the middle there is
+		// nothing but the page outside the circle.
+		await page.mouse.move(x, y)
+		await waitForCyber(page, 1, 300)
+		await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+		const { radius } = getGlobeOnScreen(page)
+		const clip = { x: Math.round(x - radius * 1.2), y: Math.round(y - radius * 1.2), width: Math.round(radius * 2.4), height: Math.round(radius * 1.2) }
+		const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+		let outside = 0
+		for (let row = 0; row < info.height; row++) for (let column = 0; column < info.width; column++) {
+			if (Math.hypot(column - info.width / 2, row - radius * 1.2) < radius * 1.1) continue
+			if (data[(row * info.width + column) * info.channels] < 200) outside++
+		}
+		expect(outside).toBe(0)
+	})
+
+	for (const scheme of ["light", "dark"]) {
+		test(`has magenta city lights in ${scheme} mode`, async ({ page }) => {
+			test.skip(page.viewportSize().width < 800, "a mouse is for wide screens")
+			await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
+			await openPage(page)
+			const { x, y, radius } = getGlobeOnScreen(page)
+			await page.mouse.move(x, y)
+			await waitForCyber(page, 1, 300)
+			await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+			// inside the globe, away from the glowing edge
+			const clip = { x: Math.round(x - radius * .7), y: Math.round(y - radius * .7), width: Math.round(radius * 1.4), height: Math.round(radius * 1.4) }
+			const { data, info } = await sharp(await page.screenshot({ clip })).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+			let [magenta, cyan] = [0, 0]
+			for (let index = 0; index < data.length; index += info.channels) {
+				const [red, green, blue] = [data[index], data[index + 1], data[index + 2]]
+				if (Math.abs(red - 0xff) < 25 && Math.abs(green - 0x2b) < 25 && Math.abs(blue - 0xd6) < 25) magenta++
+				if (Math.abs(red - 0x19) < 40 && Math.abs(green - 0xf0) < 40 && Math.abs(blue - 0xff) < 40) cyan++
+			}
+			expect(magenta).toBeGreaterThan(3)
+			expect(cyan).toBeGreaterThan(100)
+		})
+	}
+})

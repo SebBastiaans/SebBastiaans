@@ -1,0 +1,519 @@
+@font-face {
+	font-family: "roboto-flex";
+	src: url("../assets/fonts/roboto-flex.woff2") format("woff2");
+	font-weight: 300 600;
+	font-stretch: 100% 110%;
+	font-display: swap;
+}
+
+/* Arial with the measures of Roboto Flex: the text takes the same room before the font has come, so nothing moves when it
+   does. The measures are the width of the letters of English text and the ascent and descent of the font. */
+@font-face {
+	font-family: "roboto-flex-fallback";
+	src: local("Arial");
+	size-adjust: 99.8%;
+	ascent-override: 93%;
+	descent-override: 24.5%;
+	line-gap-override: 0%;
+}
+
+:root {
+	color-scheme: light dark;
+	--color-page: light-dark(#f0f0ec, #151716);
+	--color-text: light-dark(#262a29, #e9e9e3);
+	--color-soft: light-dark(#5d6461, #a2a8a4);
+	--color-accent: light-dark(#3a645c, #4f8278);
+	--page-padding: clamp(1.25rem, 4vw, 4rem);
+}
+
+:root[data-theme="light"] {
+	color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+	margin: 0;
+}
+
+body {
+	background: var(--color-page);
+	color: var(--color-text);
+	font: 400 1.125rem/1.5 "roboto-flex", "roboto-flex-fallback", system-ui, sans-serif;
+}
+
+.shape {
+	position: fixed;
+	inset: 0;
+	width: 100%;
+	height: 100vh;
+	height: 100lvh;
+	pointer-events: none;
+}
+
+.shape[hidden] {
+	display: none;
+}
+
+main {
+	position: relative;
+}
+
+/* The line of a link and of a project name: none at rest. On hover an accent line is drawn from the left. It is a
+   background and not an underline, because an underline can't move. The text keeps its color: the accent is below 4.5:1
+   on the dark page. Links are centered in their box, the inline name in a button is not, so they have their own place
+   for the line. */
+a,
+.link-line {
+	--line-y: calc(50% + 0.55em);
+	color: inherit;
+	text-decoration: none;
+	background: linear-gradient(var(--color-accent), var(--color-accent)) 0 var(--line-y) / 0 1px no-repeat;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
+}
+
+.link-line {
+	--line-y: calc(100% - 1px);
+	padding-bottom: 0.1em;
+}
+
+a:hover,
+button:hover .link-line {
+	background-size: 100% 1px;
+}
+
+/* the ring: it comes from a bit further out, with the same rounded corners everywhere. :where, so the rules of a
+   component win over these without a fight */
+:where(a, button, input, [tabindex]) {
+	border-radius: 4px;
+	outline: 2px solid transparent;
+	outline-offset: 6px;
+}
+
+:focus-visible {
+	outline: 2px solid var(--color-accent);
+	outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root {
+		--ring-transition: outline-offset 0.15s ease-out, outline-color 0.15s;
+	}
+
+	:where(a, button, input, [tabindex]) {
+		transition: var(--ring-transition);
+	}
+
+	.link-line {
+		transition: background-size 0.35s cubic-bezier(0.65, 0, 0.35, 1);
+	}
+
+	a {
+		transition: background-size 0.35s cubic-bezier(0.65, 0, 0.35, 1), var(--ring-transition);
+	}
+}
+
+/* no background and no transparent outline: the system draws the line and the ring */
+@media print, (forced-colors: active) {
+	a,
+	.link-line {
+		background: none;
+		text-decoration: underline 1px;
+		text-underline-offset: 0.25em;
+	}
+
+	:where(a, button, input, [tabindex]) {
+		outline-style: none;
+	}
+
+	:focus-visible {
+		outline-style: solid;
+	}
+}
+
+section,
+.pinned {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 1rem;
+	padding: 6rem var(--page-padding) clamp(2rem, 8vh, 5rem);
+}
+
+#intro {
+	padding-top: 10rem;
+}
+
+/* the part that stays in its place has the padding */
+#cars {
+	padding: 0;
+}
+
+.tyre-marks {
+	display: none;
+}
+
+/* the empty scroll distance in which the shape changes, only when the shape runs */
+html:is([data-shape="running"], [data-shape-early]) :is(section, .pinned) {
+	min-height: 100vh;
+	min-height: 100svh;
+	justify-content: flex-end;
+}
+
+html:is([data-shape="running"], [data-shape-early]) section + section {
+	margin-top: 70vh;
+}
+
+/* only on screen: there is no shape on paper */
+@media screen {
+	/* the shape draws this line itself */
+	html:is([data-shape="running"], [data-shape-early]) hr {
+		visibility: hidden;
+	}
+
+	/* the image of the opened project is in charge. Not display: none, the canvas has to keep its size */
+	html[data-landed] .shape {
+		visibility: hidden;
+	}
+
+	/* until then the shape is on its way to that image */
+	html[data-opening] .project-media {
+		opacity: 0;
+	}
+
+	/* the images start to load when the shape is at Work: a lazy image without a box doesn't load */
+	html:is([data-shape="running"], [data-shape-early]):not([data-images]) .project-media img {
+		display: none;
+	}
+
+	/* when the image fails or is late: the shape in its own color, see panel in stops.js, with the alt text on it */
+	html:is([data-shape="running"], [data-shape-early]) .project-media {
+		background: light-dark(#dcdeda, #b9bfba);
+		color: #262a29;
+	}
+
+	/* Cars: the text and the marks share one place, and stay there while the car does its burnout. The marks are in the
+	   page but below the canvas, so they lie under the car */
+	html:is([data-shape="running"], [data-shape-early]) #cars {
+		display: grid;
+		justify-content: stretch;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) :is(.pinned, .tyre-marks) {
+		grid-area: 1 / 1;
+		align-self: start;
+		position: relative;
+		top: 0;
+	}
+
+	/* data-tall: text that is higher than the screen has to scroll */
+	html:is([data-shape="running"], [data-shape-early]) #cars:not([data-tall]) :is(.pinned, .tyre-marks) {
+		position: sticky;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .tyre-marks {
+		z-index: -1;
+		display: block;
+		width: 100%;
+		height: 100vh;
+		height: 100svh;
+		left: 0;
+		pointer-events: none;
+		/* on a dark page black rubber can't be seen */
+		color: light-dark(#262a29, #7d8380);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		html:is([data-shape="running"], [data-shape-early]) #cars:not([data-tall]) {
+			min-height: calc(100vh + 80vh);
+			min-height: calc(100svh + 80vh);
+		}
+	}
+
+	/* Work with the shape: the blob and the four projects share one place, so opening one never changes the height */
+	html:is([data-shape="running"], [data-shape-early]) .work-stage {
+		--stage-width: calc(100vw - 2 * var(--page-padding));
+		position: relative;
+		display: grid;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) :is(.blob, .projects, .project, .project-details) {
+		grid-area: 1 / 1;
+	}
+
+	/* the shape takes its place and width from this box: the ends of the branches are on a circle of this width */
+	html:is([data-shape="running"], [data-shape-early]) .blob {
+		justify-self: center;
+		width: var(--blob-width);
+		height: calc(var(--blob-width) * 0.75);
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .project {
+		display: grid;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .project-details {
+		align-content: start;
+		visibility: hidden;
+	}
+
+	/* relative: above the hidden projects that share its place */
+	html:is([data-shape="running"], [data-shape-early]) .branch[aria-expanded="true"] + .project-details {
+		position: relative;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .branch[aria-expanded="true"] + .project-details,
+	html:is([data-shape="running"], [data-shape-early]) .branch[aria-expanded="true"] + .project-details video {
+		visibility: visible;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .branch {
+		position: absolute;
+	}
+
+	/* its text on the line of the title */
+	html:is([data-shape="running"], [data-shape-early]) .project-close {
+		align-self: start;
+		margin-top: -0.5rem;
+	}
+
+	html[data-project] .branch {
+		visibility: hidden;
+		opacity: 0;
+	}
+
+	/* The image of a project next to its name, on the outside of the blob. It is in the page and only displayed here,
+	   so nothing is downloaded on a phone, a tablet or a small window. The name is the anchor. The width is what is
+	   left between the name and the margin of the page, at most 14rem. No preview in an open project. */
+	@media (hover: hover) and (pointer: fine) and (width >= 1200px) {
+		@supports (anchor-name: --a) {
+			/* like the images of the projects, they wait until the shape is at Work. And not while the blob is on its way
+			   back from a project: the name has the focus again, but the blob and the image are not in place yet. */
+			html:is([data-shape="running"], [data-shape-early])[data-images]:not([data-project], :has(.shape:not([data-open="0"]))) .project-preview {
+				display: block;
+				position: absolute;
+				top: anchor(center);
+				max-width: 14rem;
+				pointer-events: none;
+				visibility: hidden;
+				opacity: 0;
+				/* it comes from the name, and moves away from it */
+				translate: var(--preview-shift) -50%;
+			}
+
+			html:is([data-shape="running"], [data-shape-early]) .branch[data-side="left"] ~ .project-preview {
+				--preview-shift: 8px;
+				right: anchor(left);
+				left: 0;
+				justify-self: end;
+				margin-right: 0.25rem;
+			}
+
+			html:is([data-shape="running"], [data-shape-early]) .branch[data-side="right"] ~ .project-preview {
+				--preview-shift: -8px;
+				left: anchor(right);
+				right: 0;
+				justify-self: start;
+				margin-left: 0.25rem;
+			}
+
+			html:is([data-shape="running"], [data-shape-early]):not([data-project]) .branch:is(:hover, :focus-visible) ~ .project-preview {
+				visibility: visible;
+				opacity: 1;
+				translate: 0 -50%;
+			}
+
+			/* only coming is slow: when the mouse goes on to another name, this one is gone at once */
+			@media (prefers-reduced-motion: no-preference) {
+				html:is([data-shape="running"], [data-shape-early]) .branch:is(:hover, :focus-visible) ~ .project-preview {
+					transition: opacity 0.2s, translate 0.2s;
+				}
+			}
+
+			.project-preview img {
+				display: block;
+				width: 100%;
+				/* not the height of the file: the previews are all the same size */
+				height: auto;
+				aspect-ratio: 16 / 10;
+				object-fit: cover;
+				/* a dark screenshot on a dark page has no edge */
+				box-shadow: 0 0 0 1px light-dark(rgb(0 0 0 / 0.12), rgb(255 255 255 / 0.2));
+			}
+		}
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .branch[aria-expanded="false"] + .project-details :is(.project-text, .project-close) {
+		opacity: 0;
+	}
+
+	/* the text comes when the shape has left its place, and so do the names when a project closes. Leaving is at once.
+	   Until the fade starts they can have the focus, but a click on something invisible does nothing */
+	@media (prefers-reduced-motion: no-preference) {
+		html:is([data-shape="running"], [data-shape-early]) .branch[aria-expanded="true"] + .project-details :is(.project-text, .project-close) {
+			transition: opacity 0.3s 0.45s, var(--ring-transition);
+			animation: ignore-pointer 0.45s;
+		}
+
+		html:is([data-shape="running"], [data-shape-early]):not([data-project]) .branch {
+			transition: opacity 0.2s 0.35s, var(--ring-transition);
+			animation: ignore-pointer 0.35s;
+		}
+
+		/* the shape isn't on its way to this project yet, so the wait starts after this */
+		html:is([data-shape="running"], [data-shape-early])[data-waiting] .branch[aria-expanded="true"] + .project-details :is(.project-text, .project-close) {
+			opacity: 0;
+			pointer-events: none;
+			transition: none;
+			animation: none;
+		}
+	}
+
+	/* also stops a fade that is busy when the setting changes */
+	@media (prefers-reduced-motion: reduce) {
+		html:is([data-shape="running"], [data-shape-early]) :is(.branch, .project-text, .project-close) {
+			transition-property: none;
+		}
+	}
+}
+
+@keyframes ignore-pointer {
+	from,
+	to {
+		pointer-events: none;
+	}
+}
+
+/* less than between the other sections: the blob has to be in view when the shape arrives */
+html:is([data-shape="running"], [data-shape-early]) section + #work {
+	margin-top: 52vh;
+}
+
+/* the car drives off in the hold of Cars: Contact follows at once */
+html:is([data-shape="running"], [data-shape-early]) section + #contact {
+	margin-top: 0;
+}
+
+@media print {
+	.shape,
+	.branch,
+	.project-close {
+		visibility: hidden;
+	}
+}
+
+/* a free column for the shape next to the text */
+@media (width < 800px) {
+	html:is([data-shape="running"], [data-shape-early]) #about ul {
+		max-width: min(34ch, 62%);
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .work-intro {
+		max-width: 10rem;
+	}
+}
+
+/* the blob at the top of the stage and the buttons in a list below it, or the image with the text below it */
+@media screen and (width < 800px) {
+	html:is([data-shape="running"], [data-shape-early]) .work-stage {
+		--blob-width: min(var(--stage-width), 24rem, 45svh);
+		--button-height: 3rem;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .projects {
+		min-height: calc(var(--blob-width) * 0.75 + 1rem + 4 * var(--button-height));
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .branch {
+		top: calc(var(--blob-width) * 0.75 + 1rem + var(--index) * var(--button-height));
+		left: 0;
+		min-height: var(--button-height);
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .project-details {
+		grid-template-columns: 1fr auto;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .project-media {
+		grid-column: 1 / -1;
+	}
+}
+
+/* the buttons at the ends of the branches, or the image with the text next to it */
+@media screen and (width >= 800px) {
+	html:is([data-shape="running"], [data-shape-early]) .work-stage {
+		--blob-width: min(44rem, var(--stage-width) - 25rem, 75svh);
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .blob {
+		align-self: center;
+	}
+
+	/* the margin and padding keep the name free of its branch, also when that gets longer */
+	html:is([data-shape="running"], [data-shape-early]) .branch {
+		top: calc(50% - var(--branch-y) * var(--blob-width) / 2);
+		margin: 0 1.25rem;
+		padding: 0 0.75rem;
+		translate: 0 -50%;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .branch[data-side="left"] {
+		right: calc(50% - var(--branch-x) * var(--blob-width) / 2);
+		text-align: right;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .branch[data-side="right"] {
+		left: calc(50% + var(--branch-x) * var(--blob-width) / 2);
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .project-details {
+		grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr) auto;
+		align-content: center;
+		gap: 2rem;
+	}
+
+	/* the whole image stays in the screen */
+	html:is([data-shape="running"], [data-shape-early]) .project-media {
+		width: min(100%, 70svh * var(--ratio));
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .project-text {
+		align-content: start;
+	}
+}
+
+@media (width >= 800px) {
+	html:is([data-shape="running"], [data-shape-early]) .middle {
+		justify-content: center;
+	}
+
+	html:is([data-shape="running"], [data-shape-early]) .right {
+		padding-left: 56%;
+	}
+}
+
+h1,
+h2 {
+	font-weight: 380;
+	font-stretch: 110%;
+	line-height: 1;
+	letter-spacing: -0.03em;
+	text-wrap: balance;
+}
+
+h1 {
+	font-size: clamp(3rem, 8vw, 6rem);
+}
+
+h2 {
+	font-size: clamp(2.5rem, 5.5vw, 4.5rem);
+}
+
+p {
+	max-width: 34ch;
+	color: var(--color-soft);
+}

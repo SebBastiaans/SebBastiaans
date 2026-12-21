@@ -1,0 +1,104 @@
+<!-- hidden until the script runs: the toggle does nothing without JavaScript -->
+<!-- the text says what the button does, so no aria-pressed -->
+<!-- both texts are there, the CSS shows the one that fits the current theme -->
+<button type="button" class="theme-toggle" hidden>
+	<span class="theme-circle" aria-hidden="true"></span>
+	<span class="to-dark">Dark mode</span>
+	<span class="to-light">Light mode</span>
+</button>
+
+<script>
+	const button = document.querySelector(".theme-toggle")
+	button.hidden = false
+
+	button.addEventListener("click", () => {
+		// the chosen theme, or when the visitor hasn't chosen yet, the theme of the device
+		const chosenTheme = document.documentElement.dataset.theme
+		const isDark = chosenTheme ? chosenTheme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches
+		const theme = isDark ? "light" : "dark"
+
+		document.documentElement.dataset.theme = theme
+		try {
+			localStorage.setItem("theme", theme)
+		} catch {
+			// blocked storage: the choice just isn't remembered
+		}
+		document.dispatchEvent(new CustomEvent("themechange", { detail: { theme } }))
+	})
+</script>
+
+<style>
+	/* no border and no background: a half filled circle with the text next to it */
+	.theme-toggle {
+		min-height: 3rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: var(--color-soft);
+		font: inherit;
+		cursor: pointer;
+	}
+
+	/* a display of its own would win over the attribute */
+	.theme-toggle[hidden] {
+		display: none;
+	}
+
+	.theme-toggle:hover {
+		color: var(--color-text);
+	}
+
+	/* the text keeps its contrast, the circle turns accent */
+	.theme-toggle:hover .theme-circle {
+		color: var(--color-accent);
+	}
+
+	.theme-circle {
+		width: 1rem;
+		height: 1rem;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+		background: linear-gradient(90deg, currentColor 50%, transparent 50%);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.theme-circle {
+			transition: rotate 0.4s, color 0.2s;
+		}
+	}
+
+	/* light: offer dark mode */
+	.to-light {
+		display: none;
+	}
+
+	/* dark, chosen or following the device: offer light mode */
+	:global(:root[data-theme="dark"]) .to-dark {
+		display: none;
+	}
+
+	:global(:root[data-theme="dark"]) .to-light {
+		display: inline;
+	}
+
+	:global(:root[data-theme="dark"]) .theme-circle {
+		rotate: 180deg;
+	}
+
+	@media (prefers-color-scheme: dark) {
+		:global(:root:not([data-theme="light"])) .to-dark {
+			display: none;
+		}
+
+		:global(:root:not([data-theme="light"])) .to-light {
+			display: inline;
+		}
+
+		:global(:root:not([data-theme="light"])) .theme-circle {
+			rotate: 180deg;
+		}
+	}
+</style>

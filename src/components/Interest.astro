@@ -1,0 +1,13 @@
+---
+// class: the place of the text next to the shape, "middle" and/or "right", see global.css
+// The slot "group" is for the heading of the group of interests, above the title. It is in the section of the first
+// interest: a section of its own would be an extra screen.
+const { id, title, text, class: className } = Astro.props
+---
+
+<section id={id} class={className} data-stop={id}>
+	<slot name="group" />
+	<h3>{title}</h3>
+	<p>{text}</p>
+	<slot />
+</section>

@@ -1,0 +1,33 @@
+---
+import ThemeToggle from "./ThemeToggle.astro"
+
+const links = [
+	{ name: "Instagram", href: "https://www.instagram.com/sbeee87?stkn=MWVzZ242ZzQ2dmE2bg%3D%3D&utm_source=qr" },
+	{ name: "GitHub", href: "https://github.com/SebBastiaans" },
+	{ name: "LinkedIn", href: "https://www.linkedin.com/in/seb-bastiaans-86b5b7200?utm_source=share_via&utm_content=profile&utm_medium=member_ios" },
+	{ name: "WhatsApp", href: "https://wa.me/qr/KLK6VJEGKVD5M1" },
+	// the address itself as the text: it can be read and copied by anyone
+	{ name: "sebbastiaans@gmail.com", href: "mailto:sebbastiaans@gmail.com" },
+]
+---
+
+<section id="contact" class="middle" data-stop="contact">
+	<h2>Contact</h2>
+	<ul>
+		{links.map(({ name, href }) => <li><a href={href}>{name}</a></li>)}
+	</ul>
+	<ThemeToggle />
+</section>
+
+<style>
+	ul {
+		padding: 0;
+		list-style: none;
+	}
+
+	a {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+	}
+</style>

@@ -1,0 +1,347 @@
+---
+import Interest from "./Interest.astro"
+import { getSongs } from "../data/song.js"
+
+const songs = await getSongs()
+---
+
+<Interest id="music" title="Music" text="Melodies, bass and nostalgia.">
+	<!-- not a heading of the section itself: Clothing and Cars follow in the sections below -->
+	<Fragment slot="group">
+		<h2 id="interests">Other interests</h2>
+		<p>Things I love outside of code.</p>
+	</Fragment>
+	{
+		songs.length > 0 && (
+			<>
+				<!-- a 30 second preview, played through the analyser of the shape, so it needs crossorigin -->
+				<audio src={songs[0].previewUrl} crossorigin="anonymous" preload="none" />
+				<div class="music-controls">
+					<button type="button" class="play" hidden>
+						<span class="play-icon" aria-hidden="true">
+							<svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
+							<svg class="icon-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+						</span>
+						<span class="play-label">Play</span>
+					</button>
+					<!-- hidden until the shape runs, see index.js: without the shape the choice does nothing -->
+					<fieldset class="music-view" hidden>
+						<legend>Animation</legend>
+						<label>
+							<input type="radio" name="music-view" value="wave" checked />
+							Wave
+						</label>
+						<label>
+							<input type="radio" name="music-view" value="equalizer" />
+							Equalizer
+						</label>
+					</fieldset>
+				</div>
+				<!-- without a script it is a list of names with their links; with one the names are a choice, see sound.js -->
+				<fieldset class="songs">
+					<legend>Song</legend>
+					<ul>
+						{songs.map(({ id, title, artist, previewUrl, appleMusicUrl }, index) => (
+							<li>
+								<label>
+									<input type="radio" name="song" value={id} data-preview={previewUrl} checked={index === 0} />
+									<span class="song-title">{title}</span>
+									<span class="song-artist">{artist}</span>
+								</label>
+								<!-- an arrow up to the right, no words: the name says where it goes -->
+								<a href={appleMusicUrl} aria-label={`Listen to ${title} by ${artist} on Apple Music`}>
+									<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 9 9 3M4 3h5v5" /></svg>
+								</a>
+							</li>
+						))}
+					</ul>
+				</fieldset>
+			</>
+		)
+	}
+</Interest>
+
+<style>
+	.music-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 2rem;
+	}
+
+	/* the room of the play button, which only shows when the script has run: the text above does not move then. Not
+	   without a script: there is no button */
+	@media (scripting: enabled) {
+		.music-controls {
+			min-height: 3rem;
+		}
+	}
+
+	/* no background: a thin circle around the icon, in the text color, with the word next to it */
+	.play {
+		min-height: 3rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.75rem;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+	}
+
+	/* a display of its own would win over the attribute */
+	.play[hidden] {
+		display: none;
+	}
+
+	/* as wide as "Pause", so the switch next to it doesn't move when the word changes */
+	.play-label {
+		min-width: 2.75em;
+	}
+
+	.play-icon {
+		width: 3rem;
+		height: 3rem;
+		display: grid;
+		place-items: center;
+		border: 1px solid currentColor;
+		border-radius: 50%;
+		color: var(--color-text);
+	}
+
+	.play-icon svg {
+		width: 1.5rem;
+		height: 1.5rem;
+		fill: currentColor;
+	}
+
+	.icon-pause,
+	.play[data-playing="true"] .icon-play {
+		display: none;
+	}
+
+	.play[data-playing="true"] .icon-pause {
+		display: block;
+	}
+
+	/* the thin border turns accent */
+	.play:hover .play-icon {
+		border-color: var(--color-accent);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.play-icon {
+			transition: scale 0.2s, border-color 0.2s;
+		}
+
+		.play:hover .play-icon {
+			scale: 1.06;
+		}
+	}
+
+	/* no border and no background: the chosen option in the text color with a filled circle, the other one softer with an
+	   open circle */
+	.music-view {
+		display: flex;
+		gap: 1.5rem;
+		padding: 0;
+		border: 0;
+	}
+
+	/* a display of its own would win over the attribute */
+	.music-view[hidden] {
+		display: none;
+	}
+
+	/* still read by screen readers: it says what the options are for */
+	legend {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.music-view label {
+		min-height: 3rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--color-soft);
+		cursor: pointer;
+	}
+
+	.music-view label:hover,
+	.music-view label:has(:checked) {
+		color: var(--color-text);
+	}
+
+	/* the circle is the radio button itself, so it keeps its keyboard and screen reader behaviour */
+	.music-view input {
+		appearance: none;
+		width: 0.75rem;
+		height: 0.75rem;
+		margin: 0;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+		/* a form control doesn't take the color of its label by itself */
+		color: inherit;
+		cursor: pointer;
+		/* a layer of its own: in the page Chromium now and then paints the edge of the small circle a shade differently,
+		   so a still page would not stay still */
+		will-change: transform;
+	}
+
+	.music-view input:checked {
+		background: currentColor;
+	}
+
+	/* the circle turns accent with its label */
+	.music-view label:hover input {
+		color: var(--color-accent);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.music-view input,
+		.songs input {
+			transition: color 0.2s, var(--ring-transition);
+		}
+	}
+
+	/* the songs under each other: the same choice as the switch above, the chosen one in the text color with a filled
+	   circle. The Apple Music link stands at the right of its row. */
+	.songs {
+		min-width: 0;
+		margin: 0;
+		padding: 0;
+		border: 0;
+	}
+
+	.songs ul {
+		margin: 0;
+		padding: 0;
+		list-style: none;
+	}
+
+	.songs li {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0 1.5rem;
+	}
+
+	.songs label {
+		min-height: 3rem;
+		display: inline-flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0 0.5rem;
+		color: var(--color-soft);
+		cursor: pointer;
+	}
+
+	.songs .song-title {
+		color: var(--color-soft);
+	}
+
+	.songs label:hover .song-title,
+	.songs label:has(:checked) .song-title {
+		color: var(--color-text);
+	}
+
+	.songs .song-artist {
+		color: var(--color-soft);
+	}
+
+	/* the circle is the radio button itself, as in the switch above */
+	.songs input {
+		appearance: none;
+		flex: none;
+		width: 0.75rem;
+		height: 0.75rem;
+		margin: 0 0.5rem 0 0;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+		color: var(--color-soft);
+		cursor: pointer;
+		will-change: transform;
+	}
+
+	.songs input:checked {
+		background: currentColor;
+		color: var(--color-text);
+	}
+
+	.songs label:hover input {
+		color: var(--color-accent);
+	}
+
+	/* without a script the choice would do nothing: only the names and their links */
+	@media (scripting: none) {
+		.songs input {
+			display: none;
+		}
+	}
+
+	/* the arrow: a thin line in the text color, a square target of 2.75rem. No line under it, it turns accent on hover. */
+	.songs a {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		min-width: 2.75rem;
+		min-height: 2.75rem;
+	}
+
+	.songs a svg {
+		width: 1em;
+		height: 1em;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.25;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+
+	.songs a:hover {
+		background-size: 0 1px;
+		color: var(--color-accent);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.songs a {
+			transition: color 0.2s, var(--ring-transition);
+		}
+	}
+
+	/* a small screen: every row the same, the artist under the title and the link under that */
+	@media (max-width: 40rem) {
+		.songs li {
+			display: block;
+		}
+
+		.songs label {
+			display: grid;
+			grid-template-columns: auto 1fr;
+			align-items: center;
+			gap: 0 0.5rem;
+		}
+
+		.songs input {
+			grid-row: 1 / span 2;
+			margin: 0;
+		}
+
+		.songs .song-artist {
+			grid-column: 2;
+		}
+
+		/* the arrow itself, not its square target, is under the title */
+		.songs a {
+			margin-left: 0.375rem;
+		}
+	}
+</style>

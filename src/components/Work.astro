@@ -1,0 +1,50 @@
+---
+import Project from "./Project.astro"
+import { projects } from "../data/projects.js"
+import { branches } from "../shape/branches.js"
+---
+
+<section id="work">
+	<div class="work-intro">
+		<h2>Work</h2>
+		<p>A few projects I'm proud of.</p>
+	</div>
+	<!-- with the shape, the blob and the opened project take turns in this place -->
+	<div class="work-stage" data-stop="work">
+		<div class="blob"></div>
+		<ol class="projects">
+			{projects.map((project, index) => <Project project={project} branch={branches[index]} index={index} />)}
+		</ol>
+	</div>
+	<a class="work-more" href="https://github.com/SebBastiaans" target="_blank" rel="noopener">More on GitHub</a>
+</section>
+
+<style>
+	.work-intro {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 1rem;
+		margin-bottom: 2rem;
+	}
+
+	/* also without the shape: the section doesn't stretch it, so its width would change when an image loads */
+	.work-stage {
+		width: 100%;
+	}
+
+	.projects {
+		display: grid;
+		gap: 12vh;
+		width: 100%;
+		padding: 0;
+		list-style: none;
+	}
+
+	.work-more {
+		display: inline-flex;
+		align-items: center;
+		min-height: 2.75rem;
+		margin-top: 1rem;
+	}
+</style>

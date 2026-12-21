@@ -1,0 +1,53 @@
+<header>
+	<a href="#intro">Portfolio</a>
+	<nav aria-label="Main">
+		<a href="#work">Work</a>
+		<a href="#interests">Other interests</a>
+		<a href="#contact">Contact</a>
+	</nav>
+</header>
+
+<style>
+	/* absolute: it scrolls away with the page, so text never slides underneath it. The container of the query below: its
+	   own width counts, and the name and the links inside are laid out by it. */
+	header {
+		container-type: inline-size;
+		position: absolute;
+		z-index: 1;
+		inset: 0 0 auto;
+		display: flex;
+		justify-content: space-between;
+		/* when not even the name and a column of links fit next to each other, the links go under the name */
+		flex-wrap: wrap;
+		/* the links are as high as the name, so in a row this is the same as centered */
+		align-items: flex-start;
+		padding: 1rem var(--page-padding);
+	}
+
+	nav {
+		display: flex;
+		gap: 0.5rem 1.5rem;
+		/* at the right edge, also alone on a line */
+		margin-left: auto;
+	}
+
+	a {
+		min-height: 2.75rem;
+		display: inline-flex;
+		align-items: center;
+		text-decoration: none;
+		/* a word never breaks: the links go under each other first, see below */
+		white-space: nowrap;
+	}
+
+	/* The name, the links and the space between them are 25rem wide: 6.94rem + 13.57rem of text, 3rem between the links
+	   and 1.5rem between the name and the links. Less than that and the links stack at the right edge. In rem, so it
+	   still fits when the text is bigger. */
+	@container (width < 25.25rem) {
+		nav {
+			flex-direction: column;
+			align-items: flex-end;
+			gap: 0;
+		}
+	}
+</style>

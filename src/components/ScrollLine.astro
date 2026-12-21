@@ -1,0 +1,75 @@
+<!-- decoration: the standing version of the line at Tech stack, it shows how far the visitor is -->
+<div class="scroll-line" aria-hidden="true"></div>
+
+<script>
+	// Browsers that link an animation to the scroll in CSS need no script. Elsewhere this does the same.
+	if (!CSS.supports("animation-timeline: scroll()")) {
+		const line = document.querySelector(".scroll-line")
+		let frame = 0
+
+		// the line is cut off from the top, so its bottom stays where it is
+		const update = () => {
+			frame = 0
+			const length = document.documentElement.scrollHeight - innerHeight
+			const share = length > 0 ? Math.min(Math.max(scrollY / length, 0), 1) : 0
+			line.style.clipPath = `inset(${share * 100}% 0 0 0)`
+		}
+		const requestUpdate = () => frame ||= requestAnimationFrame(update)
+
+		line.dataset.script = ""
+		update()
+		addEventListener("scroll", requestUpdate, { passive: true })
+		// the page gets longer when the shape starts
+		new ResizeObserver(requestUpdate).observe(document.body)
+	}
+</script>
+
+<style>
+	/* the margin of the page, where it touches no text. Not on paper. */
+	.scroll-line {
+		display: none;
+		position: fixed;
+		right: calc(var(--page-padding) / 2 - 1px);
+		bottom: 1.5rem;
+		width: 2px;
+		height: 5rem;
+		background: var(--color-text);
+		pointer-events: none;
+	}
+
+	@media (width < 800px) {
+		.scroll-line {
+			height: 3rem;
+		}
+	}
+
+	@media screen {
+		@supports (animation-timeline: scroll()) {
+			.scroll-line {
+				display: block;
+				animation: cut-off linear both;
+			}
+
+			/* a rule of its own, after the shorthand, which would reset it. The selector keeps the minifier from folding
+			   it into that shorthand, which the browser can't read. */
+			.scroll-line:not([data-script]) {
+				animation-timeline: scroll(root);
+			}
+		}
+
+		.scroll-line[data-script] {
+			display: block;
+			animation: none;
+		}
+	}
+
+	@keyframes cut-off {
+		from {
+			clip-path: inset(0 0 0 0);
+		}
+
+		to {
+			clip-path: inset(100% 0 0 0);
+		}
+	}
+</style>

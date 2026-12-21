@@ -1,0 +1,25 @@
+---
+// The rubber of the marks: how dark it is along the way from where the wheels spin to the edge of the screen. It is darkest
+// at the start and uneven all the way.
+const rubber = [
+	[0, .55], [.05, .8], [.1, .68], [.15, .82], [.21, .66], [.27, .7], [.34, .5], [.42, .56], [.49, .44], [.58, .5],
+	[.66, .38], [.75, .45], [.83, .35], [.92, .4], [1, .32]
+]
+
+// The marks are drawn by src/shape, on the ground under the car. They are next to the text and not around it: the text
+// lies above the canvas and the marks below it. .pinned is what stays in place during the burnout, see global.css.
+---
+
+<section id="cars" data-stop="cars">
+	<svg class="tyre-marks" aria-hidden="true">
+		<linearGradient id="rubber" gradientUnits="userSpaceOnUse">
+			{rubber.map(([offset, opacity]) => <stop offset={offset} stop-color="currentColor" stop-opacity={opacity} />)}
+		</linearGradient>
+		<path fill="url(#rubber)" />
+		<path fill="url(#rubber)" />
+	</svg>
+	<div class="pinned">
+		<h3>Cars</h3>
+		<p>The first word I could say as a kid was “auto”, Dutch for car. It's the looks, the sound and the feeling.</p>
+	</div>
+</section>
