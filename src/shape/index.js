@@ -9,6 +9,7 @@ import landUrl from "../assets/land.png?url"
 import { clamp } from "./numbers.js"
 import { nextOpening, startOpening } from "./opening.js"
 import { createMarks } from "./marks.js"
+import { loadCar } from "./model.js"
 import { mixFall, mixPassing, mixPoses } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { hasScrolledSince, keepPlace, showShape } from "./place.js"
@@ -20,6 +21,7 @@ import { getStop, mixStops, panel, stops } from "./stops.js"
 
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const work = stops.findIndex(({ name }) => name === "work")
+const music = stops.findIndex(({ name }) => name === "music")
 const cars = stops.findIndex(({ name }) => name === "cars")
 // the stop that falls like water to the next one
 const falls = stops.findIndex(({ falling }) => falling)
@@ -48,6 +50,13 @@ function loadLand() {
 	return land
 }
 
+// The real car takes the place of the car of the formula in this part of the way to Cars, while the shape rests there
+// already, or in this many seconds when it arrives later, see model.js. It is complete a bit before the stop: the page
+// rests on whole pixels, so the progress is often a bit less than the stop. For now the car of the formula does the
+// whole burnout, from its first pixel: the marks and the smoke belong to the wheels of that car.
+const MODEL_WAY = [cars - REST, cars - .05]
+const MODEL_SECONDS = .6
+
 // frames longer than this, in milliseconds, are no measure of the speed: the visitor was away or the page was busy
 const LONGEST_FRAME = 100
 
@@ -63,11 +72,14 @@ export function startShape(canvas, options = {}) {
 	const globe = { longitude: START_LONGITUDE }
 	// the cyberpunk look: value from 0 to 1 is how far the look is, glitch goes from 1 to 0 at the start
 	const cyber = { value: 0, glitch: 0 }
-	let running = start(canvas, options, speed, globe, cyber)
-	let savedProgress = null
-	let savedPlace
 	const listeners = new AbortController()
 	const { signal } = listeners
+	// The real car: loaded once for the whole visit, so a restart doesn't ask for it again. data: what loadCar() gave, or
+	// undefined while it isn't asked for. shown: from 0 to 1, how far it is there since it arrived.
+	const model = { data: undefined, shown: 0, load: () => model.data ??= loadCar(signal) }
+	let running = start(canvas, options, speed, globe, cyber, model)
+	let savedProgress = null
+	let savedPlace
 	canvas.addEventListener("webglcontextlost", event => {
 		// without this the context never comes back
 		event.preventDefault()
@@ -79,7 +91,7 @@ export function startShape(canvas, options = {}) {
 		if (running) return
 		// when the visitor has scrolled meanwhile, the shape starts at the place the page is at now
 		const hasScrolled = !savedPlace || hasScrolledSince(savedPlace)
-		running = start(canvas, options, speed, globe, cyber, hasScrolled ? null : savedProgress, savedPlace)
+		running = start(canvas, options, speed, globe, cyber, model, hasScrolled ? null : savedProgress, savedPlace)
 	}, { signal })
 	return () => {
 		listeners.abort()
@@ -91,7 +103,9 @@ export function startShape(canvas, options = {}) {
 // Starts one run of the shape: one loop, one renderer, its own listeners.
 // startProgress: the progress to continue from, or null to take the scroll position.
 // startPlace: what stop() returned of an earlier run, to put the page back exactly.
-function start(canvas, { getBands = () => null, getLevels = () => null }, speed, globe, cyber, startProgress = null, startPlace) {
+function start(
+	canvas, { getBands = () => null, getLevels = () => null }, speed, globe, cyber, model, startProgress = null, startPlace
+) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
@@ -167,6 +181,9 @@ function start(canvas, { getBands = () => null, getLevels = () => null }, speed,
 	let drawnSize = {}
 	// the car has left and the canvas is empty
 	let isGone = false
+	// the real car is asked for, and it is there
+	let isAskingModel = false
+	let hasModel = false
 
 	function measureStops() {
 		centers = stopElements.map((element, index) => {
@@ -414,7 +431,26 @@ function start(canvas, { getBands = () => null, getLevels = () => null }, speed,
 		return Math.min(0, top) * findPart(progress, [cars - REST, cars])
 	}
 
-	function createState(car, shift) {
+	// From the moment the visitor reaches Music, never before, also when the page opens further down.
+	function showModel() {
+		if (isAskingModel || progress < music - REST) return
+		isAskingModel = true
+		model.load().then(data => {
+			if (!data || isStopped) return
+			renderer.setCar(data)
+			hasModel = true
+			requestDraw()
+		})
+	}
+
+	// How far the real car has taken the place of the car of the formula, from 0 to 1.
+	function updateModel(delta, isStill, burnout) {
+		if (!hasModel) return 0
+		model.shown = isStill ? 1 : Math.min(1, model.shown + delta / MODEL_SECONDS)
+		return burnout > 0 ? 0 : Math.min(model.shown, findPart(progress, MODEL_WAY))
+	}
+
+	function createState(car, shift, modelAmount) {
 		const {
 			start, end, first, panelHeight, amount, turned, x, y, scale, forms: [from, to, mix] = [start.form, end.form, amount],
 			fall = [0, 0, 0], splash = [0, 0]
@@ -451,6 +487,8 @@ function start(canvas, { getBands = () => null, getLevels = () => null }, speed,
 			equalizer,
 			bars: levels,
 			peaks: peaks.map(({ value }) => value),
+			// the wheels of the real car stand still for now
+			model: { amount: modelAmount, spin: [0, 0] },
 			isDark: theme === "dark"
 		}
 	}
@@ -474,7 +512,9 @@ function start(canvas, { getBands = () => null, getLevels = () => null }, speed,
 		updatePointed(delta, isStill)
 		const isResting = Math.abs(progress - target) < .004
 		if (isResting && Math.abs(progress - work) <= REST) projects.loadImages()
+		showModel()
 		const burnout = getBurnoutAmount()
+		const modelAmount = updateModel(delta, isStill, burnout)
 		const wasGone = isGone
 		isGone = burnout === 1
 		if (isGone && !wasGone) renderer.clear()
@@ -483,7 +523,7 @@ function start(canvas, { getBands = () => null, getLevels = () => null }, speed,
 		const car = getCar(burnout, getPose(cars), halfWidth, time)
 		marks.draw(burnout, car, drawnSize)
 		marks.hold(top >= 0 && burnout > 0 && !isGone)
-		const state = isLanded || isGone ? null : createState(car, getShift(top))
+		const state = isLanded || isGone ? null : createState(car, getShift(top), modelAmount)
 		updateCyber(delta, isStill, state)
 		if (state) {
 			// before the drawing: a new resolution clears the canvas
@@ -506,6 +546,7 @@ function start(canvas, { getBands = () => null, getLevels = () => null }, speed,
 		canvas.dataset.fall = getFallAmount()
 		canvas.dataset.equalizer = equalizer
 		canvas.dataset.bars = levels.map(level => level.toFixed(3)).join(" ")
+		canvas.dataset.model = modelAmount
 		// landed or gone, and at rest, there is nothing to do until the next scroll, but the look still has to fade out
 		if (!isStill && !(!state && isResting && cyber.value === cyberTarget)) requestDraw()
 	}
@@ -598,6 +639,7 @@ function start(canvas, { getBands = () => null, getLevels = () => null }, speed,
 		delete canvas.dataset.fall
 		delete canvas.dataset.equalizer
 		delete canvas.dataset.bars
+		delete canvas.dataset.model
 		if (musicView) musicView.hidden = true
 		delete stopElements[cars].dataset.tall
 		marks.clear()

@@ -1,6 +1,7 @@
 import { CLOUDS } from "./burnout.js"
 import { createRotation, DISTANCE, FOCAL } from "./camera.js"
 import { forms, formsSource } from "./forms.js"
+import { GROUND, WHEELS } from "./model.js"
 import { mix } from "./numbers.js"
 import shapeVertex from "./shaders/shape.vertex.glsl?raw"
 import shapeFragment from "./shaders/shape.fragment.glsl?raw"
@@ -8,12 +9,24 @@ import shadowVertex from "./shaders/shadow.vertex.glsl?raw"
 import shadowFragment from "./shaders/shadow.fragment.glsl?raw"
 import smokeVertex from "./shaders/smoke.vertex.glsl?raw"
 import smokeFragment from "./shaders/smoke.fragment.glsl?raw"
+import carVertex from "./shaders/car.vertex.glsl?raw"
+import carFragment from "./shaders/car.fragment.glsl?raw"
+import studio from "./shaders/studio.glsl?raw"
 
 const NEAR = .1
 const FAR = 30
 
 // the green of the page, from 0 to 1
 const ACCENT = { light: [0x3a, 0x64, 0x5c].map(value => value / 255), dark: [0x4f, 0x82, 0x78].map(value => value / 255) }
+
+// The edge between the shape and the real car goes from the nose to the back: half the length of the car, and the width of
+// the edge, in the units of the forms. Before and after it, the edge is far from the car and sharp.
+const HALF_LENGTH = 1.95
+const EDGE = .3
+const FAR_AWAY = 1e3
+
+// the middles of the wheels, for the shader
+const wheelCenters = WHEELS.flatMap(({ center }) => center)
 
 // the smoke, lighter than the car and darker than the text on a dark page
 const SMOKE = { light: [0xb2, 0xb6, 0xb3].map(value => value / 255), dark: [0xc6, 0xc8, 0xc2].map(value => value / 255) }
@@ -25,14 +38,16 @@ export function createRenderer(canvas, isNarrow) {
 
 	const programs = []
 	try {
-		for (const [vertex, fragment] of [
-			[shapeVertex.replace("#include forms", formsSource), shapeFragment], [shadowVertex, shadowFragment], [smokeVertex, smokeFragment]
-		]) programs.push(createProgram(gl, vertex, fragment))
+		for (const [vertex, fragment, attributes] of [
+			[shapeVertex.replace("#include forms", formsSource), shapeFragment.replace("#include studio", studio)],
+			[shadowVertex, shadowFragment], [smokeVertex, smokeFragment],
+			[carVertex, carFragment.replace("#include studio", studio), ["position", "normal", "color", "part"]]
+		]) programs.push(createProgram(gl, vertex, fragment, attributes))
 	} catch (error) {
 		for (const { program } of programs) gl.deleteProgram(program)
 		throw error
 	}
-	const [shape, shadow, smoke] = programs
+	const [shape, shadow, smoke, carProgram] = programs
 	const grid = isNarrow ? createGrid(gl, 240, 130) : createGrid(gl, 320, 180)
 	const quad = createGrid(gl, 1, 1)
 	const texture = gl.createTexture()
@@ -41,6 +56,8 @@ export function createRenderer(canvas, isNarrow) {
 	const peaks = new Float32Array(16)
 	let hasPicture = false
 	let hasLand = false
+	// the real car, once it is there
+	let car = null
 	let projection
 
 	gl.enable(gl.DEPTH_TEST)
@@ -90,6 +107,33 @@ export function createRenderer(canvas, isNarrow) {
 		hasLand = true
 	}
 
+	// the real car, see model.js. The cover follows in the next step.
+	function setCar({ car: { positions, normals, colors, materials, wheels, indexes } }) {
+		deleteMesh(car)
+		const parts = new Uint8Array(materials.length * 2)
+		materials.forEach((material, index) => {
+			parts[index * 2] = material
+			parts[index * 2 + 1] = wheels[index]
+		})
+		const vertexArray = gl.createVertexArray()
+		gl.bindVertexArray(vertexArray)
+		const buffers = [
+			[positions, 3, gl.FLOAT, false], [normals, 3, gl.FLOAT, false], [colors, 3, gl.UNSIGNED_BYTE, true], [parts, 2, gl.UNSIGNED_BYTE, false]
+		].map(([data, size, type, isNormalized], location) => {
+			const buffer = gl.createBuffer()
+			gl.bindBuffer(gl.ARRAY_BUFFER, buffer)
+			gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW)
+			gl.enableVertexAttribArray(location)
+			gl.vertexAttribPointer(location, size, type, isNormalized, 0, 0)
+			return buffer
+		})
+		const indexBuffer = gl.createBuffer()
+		gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indexBuffer)
+		gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indexes, gl.STATIC_DRAW)
+		gl.bindVertexArray(null)
+		car = { vertexArray, buffers: [...buffers, indexBuffer], count: indexes.length }
+	}
+
 	function clear() {
 		gl.clearColor(0, 0, 0, 0)
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
@@ -102,14 +146,20 @@ export function createRenderer(canvas, isNarrow) {
 		projection[9] = 2 * state.shift / canvas.clientHeight
 		clear()
 		if (!state.isAway) {
+			const amount = car ? state.model.amount : 0
+			const cut = amount <= 0 ? [FAR_AWAY, 0] : amount >= 1 ? [-FAR_AWAY, 0] : [mix(HALF_LENGTH + EDGE, -HALF_LENGTH - EDGE, amount), EDGE]
 			// the shadow stays flat on the ground
-			if (state.look.shadow > .01) drawShadow(state, [x, y, z - DISTANCE], createRotation(lean, turn))
-			drawShape(state, [x, y + state.lift * state.scale, z - DISTANCE], createRotation(lean, turn, state.pitch))
+			if (state.look.shadow > .01) drawShadow(state, [x, y, z - DISTANCE], createRotation(lean, turn), amount)
+			const center = [x, y + state.lift * state.scale, z - DISTANCE]
+			const rotation = createRotation(lean, turn, state.pitch)
+			if (amount < 1) drawShape(state, center, rotation, cut)
+			if (amount > 0) drawCar(state, center, rotation, cut)
 		}
 		if (state.clouds) drawSmoke(state)
 	}
 
-	function drawShadow({ look, from, to, mix: amount, scale, isDark }, center, rotation) {
+	// model: how much the real car has taken over. Its tyres stand lower than the car of the formula.
+	function drawShadow({ look, from, to, mix: amount, scale, isDark }, center, rotation, model) {
 		const { program, uniforms } = shadow
 		const width = mix(forms[from].width, forms[to].width, amount) * scale
 		gl.useProgram(program)
@@ -119,7 +169,7 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniformMatrix4fv(uniforms.uProjection, false, projection)
 		gl.uniform3fv(uniforms.uCenter, center)
 		gl.uniformMatrix3fv(uniforms.uRotation, false, rotation)
-		gl.uniform1f(uniforms.uFloor, look.floor * scale)
+		gl.uniform1f(uniforms.uFloor, mix(look.floor, GROUND, model) * scale)
 		gl.uniform2f(uniforms.uSize, width * .62, Math.min(width * .4, 1.3 * scale))
 		gl.uniform1f(uniforms.uStrength, look.shadow * (isDark ? 1.5 : 1))
 		gl.drawElements(gl.TRIANGLES, quad.count, gl.UNSIGNED_INT, 0)
@@ -127,7 +177,7 @@ export function createRenderer(canvas, isNarrow) {
 		gl.disable(gl.BLEND)
 	}
 
-	function drawShape(state, center, rotation) {
+	function drawShape(state, center, rotation, cut) {
 		const { program, uniforms } = shape
 		const { look } = state
 		gl.useProgram(program)
@@ -169,7 +219,23 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniform1f(uniforms.uCyber, state.cyber)
 		gl.uniform1f(uniforms.uGlitch, state.glitch)
 		gl.uniform3fv(uniforms.uAccent, state.isDark ? ACCENT.dark : ACCENT.light)
+		gl.uniform2fv(uniforms.uCut, cut)
 		gl.drawElements(gl.TRIANGLES, grid.count, gl.UNSIGNED_INT, 0)
+	}
+
+	function drawCar(state, center, rotation, cut) {
+		const { program, uniforms } = carProgram
+		gl.useProgram(program)
+		gl.bindVertexArray(car.vertexArray)
+		gl.uniformMatrix4fv(uniforms.uProjection, false, projection)
+		gl.uniformMatrix3fv(uniforms.uRotation, false, rotation)
+		gl.uniform3fv(uniforms.uOffset, center)
+		gl.uniform1f(uniforms.uScale, state.scale)
+		gl.uniform3fv(uniforms["uWheels[0]"], wheelCenters)
+		gl.uniform2fv(uniforms.uSpin, state.model.spin)
+		gl.uniform1f(uniforms.uSweep, state.sweep)
+		gl.uniform2fv(uniforms.uCut, cut)
+		gl.drawElements(gl.TRIANGLES, car.count, gl.UNSIGNED_SHORT, 0)
 	}
 
 	function drawSmoke({ clouds, ground, pose: { x, y, scale }, time, isDark }) {
@@ -194,18 +260,22 @@ export function createRenderer(canvas, isNarrow) {
 
 	function destroy() {
 		for (const { program } of programs) gl.deleteProgram(program)
-		for (const { vertexArray, buffers } of [grid, quad]) {
-			gl.deleteVertexArray(vertexArray)
-			for (const buffer of buffers) gl.deleteBuffer(buffer)
-		}
+		for (const mesh of [grid, quad, car]) deleteMesh(mesh)
 		gl.deleteTexture(texture)
 		gl.deleteTexture(landTexture)
 	}
 
-	return { resize, setPicture, setLand, draw, clear, destroy }
+	function deleteMesh(mesh) {
+		if (!mesh) return
+		gl.deleteVertexArray(mesh.vertexArray)
+		for (const buffer of mesh.buffers) gl.deleteBuffer(buffer)
+	}
+
+	return { resize, setPicture, setLand, setCar, draw, clear, destroy }
 }
 
-function createProgram(gl, vertex, fragment) {
+// attributes: the names of the inputs of the vertex shader, in the order of their locations
+function createProgram(gl, vertex, fragment, attributes = ["uv"]) {
 	const program = gl.createProgram()
 	const fail = message => {
 		gl.deleteProgram(program)
@@ -221,7 +291,7 @@ function createProgram(gl, vertex, fragment) {
 		gl.deleteShader(shader)
 		if (error !== false) fail(error)
 	}
-	gl.bindAttribLocation(program, 0, "uv")
+	attributes.forEach((name, location) => gl.bindAttribLocation(program, location, name))
 	gl.linkProgram(program)
 	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(program))
 	const uniforms = {}

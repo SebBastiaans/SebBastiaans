@@ -173,7 +173,9 @@ for (const speed of [600, 1500, 2500]) {
 			await page.waitForTimeout(30)
 		}
 		await goToAmount(page, 1)
-		const calm = await page.evaluate(() => window.stopFrames())
+		// At the stop the real car stands on its own tyres, lower than the car of the formula that does the burnout, so
+		// only the moments of the burnout itself say where the wheels of that car are.
+		const calm = (await page.evaluate(() => window.stopFrames())).filter(({ amount }) => amount > 0)
 		await page.evaluate(() => window.recordFrames())
 		const step = speed * .03
 		for (let left = height * 1.3; left > 0; left -= step) {
@@ -370,6 +372,8 @@ test("has only two states with reduced motion, without a hold", async ({ page })
 	await openPage(page)
 	await jumpTo(page, "cars")
 	await waitForAmount(page, 0)
+	// the real car changes in once, as soon as it is there
+	await expect(page.locator(".shape")).toHaveAttribute("data-model", "1")
 	await expectNoMarks(page)
 	expect(await page.locator("#cars").evaluate(item => item.offsetHeight - item.querySelector(".pinned").offsetHeight)).toBe(0)
 	const first = await page.screenshot()

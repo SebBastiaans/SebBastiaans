@@ -29,6 +29,7 @@ out float vPointed; // how much this point belongs to a branch that is pointed a
 out float vArrived; // how far this point is on its way to the second form
 out float vShift; // how far the slice of this point is moved, in parts of the radius
 out float vEqualizer; // how much this point is the equalizer
+out float vAlong; // the place of this point along the car, from the back to the nose
 const float PI = 3.14159265;
 
 #include forms
@@ -64,7 +65,9 @@ void main() {
 	vec3 dv = place(q + vec2(0., e)) - place(q - vec2(0., e));
 	vec3 n = cross(dv, du);
 	vNormal = uRotation * (n / max(length(n), 1e-9));
-	vec3 local = uRotation * place(uv) * uScale;
+	vec3 point = place(uv);
+	vAlong = point.x;
+	vec3 local = uRotation * point * uScale;
 	// the glitch: horizontal slices of the globe slide sideways, in three steps, then it is whole again
 	vShift = 0.;
 	if (uGlitch > 0.) {

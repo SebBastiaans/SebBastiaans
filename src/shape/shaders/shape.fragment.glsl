@@ -9,6 +9,7 @@ in float vPointed;
 in float vArrived;
 in float vShift;
 in float vEqualizer;
+in float vAlong;
 uniform vec3 uColor;
 uniform vec4 uMaterial; // gloss, weave, picture, sheen
 uniform float uSweep;
@@ -26,6 +27,7 @@ uniform float uScale;
 uniform float uBars[16]; // the level of every bar of the equalizer, from 0 to 1
 uniform float uPeaks[16]; // the block that stays up above every bar, from 0 to 1
 uniform int uBarCount;
+uniform vec2 uCut; // the real car takes over in front of this place along the car, over this width, see car.fragment.glsl
 out vec4 color;
 
 // degrees between the rows of dots
@@ -43,14 +45,7 @@ const vec3 RED = vec3(.784, .314, .235);
 // how much of an unlit block is still visible
 const float UNLIT = .16;
 
-// a photo studio: soft light from above, and strips of light that slide along
-vec3 studio(vec3 r) {
-	float sky = smoothstep(-.35, .9, r.y);
-	float top = smoothstep(.5, .62, r.y) * smoothstep(.98, .84, r.y);
-	float d = r.x + r.y * .35 - uSweep;
-	float strip = smoothstep(.16, .06, abs(d)) + .5 * smoothstep(.07, .03, abs(d + .38));
-	return vec3(.04 + .26 * sky) + vec3(.4) * top + vec3(.9) * strip * smoothstep(-.1, .3, r.y);
-}
+#include studio
 
 // The land as fine dots: rows of equal latitude, with fewer dots per row towards the poles, so they are spread evenly.
 // A dot is on or off by the map at its middle. The map moves, not the sphere: its longitude is the one of the grid plus
@@ -150,6 +145,7 @@ vec4 equalizerBlock() {
 }
 
 void main() {
+	if (vAlong > uCut.x + (dither() - .5) * uCut.y) discard;
 	// the picture comes with the points that arrive on the panel, so the branch that goes first shows it first
 	float picture = uMaterial.z > 0. ? vArrived : 0.;
 	vec3 v = normalize(-vPosition);
