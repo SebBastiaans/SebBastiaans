@@ -50,6 +50,17 @@ export function mixPassing(parts, start, end, whole, textRight, screen) {
 	}
 }
 
+// How far in pixels the shape has to be above where it is, to stay clear of text that rises through it. The text comes up
+// from below, so the shape stays above it until it is off the top of the screen, and comes back down once the text has gone.
+// shape: the top and bottom in pixels where it is. text: the same. margin: the room between them. descent: the distance of
+// the text above the screen in which the shape comes back.
+export function findLift(shape, text, margin, descent) {
+	// the text is below the shape, or overlaps it: the shape stays above the text, at most just off the screen
+	const above = Math.min(Math.max(0, shape.bottom - (text.top - margin)), shape.bottom)
+	// the text has gone: the shape comes back
+	return above * (1 - findPart(-text.bottom / descent, [0, 1]))
+}
+
 // Straight to the next stop. movesFirst: see stops.js
 export function mixPoses(movesFirst, start, end, whole) {
 	// amount: how far the form is. heightAmount: how far the shape is on its way up or down.

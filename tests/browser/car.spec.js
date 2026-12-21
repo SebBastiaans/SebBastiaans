@@ -244,7 +244,7 @@ for (const [width, height] of [[1440, 900], [1280, 600], [820, 1180], [390, 844]
 		await openPage(page)
 		await goTo(page, "cars")
 		await waitForModel(page, 1)
-		const boxes = await page.locator("#cars :is(h2, p)").evaluateAll(items => items.flatMap(item => {
+		const boxes = await page.locator("#cars :is(h3, p)").evaluateAll(items => items.flatMap(item => {
 			const range = document.createRange()
 			range.selectNodeContents(item)
 			return [...range.getClientRects()].map(({ left, top, width, height }) => ({ x: left, y: top, width, height }))

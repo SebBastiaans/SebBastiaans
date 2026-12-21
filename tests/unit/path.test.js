@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { getFreeSpace, mixPassing, mixPoses } from "../../src/shape/path.js"
+import { findLift, getFreeSpace, mixPassing, mixPoses } from "../../src/shape/path.js"
 import { getStop, stops } from "../../src/shape/stops.js"
 
 const halfHeight = 2
@@ -82,4 +82,18 @@ test("a late start of the height keeps the shape at its height until the part in
 	// the form changes in the second half, as with true
 	assert.equal(mixPoses(late, low, high, .5).amount, mixPoses(true, low, high, .5).amount)
 	assert.equal(mixPoses(late, low, high, .8).amount, mixPoses(true, low, high, .8).amount)
+})
+
+test("the shape stays above text that rises through it, and comes back when the text has gone", () => {
+	const shape = { bottom: 400 }
+	// the text is still well below the shape
+	assert.equal(findLift(shape, { top: 600, bottom: 700 }, 50, 200), 0)
+	// the text comes close: the shape keeps the margin
+	assert.equal(findLift(shape, { top: 420, bottom: 520 }, 50, 200), 30)
+	// the text is high up: the shape is just off the screen
+	assert.equal(findLift(shape, { top: 10, bottom: 110 }, 50, 200), 400)
+	// the text is gone: the shape is back, and halfway while the text is halfway
+	assert.equal(findLift(shape, { top: -300, bottom: -200 }, 50, 200), 0)
+	assert.ok(findLift(shape, { top: -200, bottom: -100 }, 50, 200) > 0)
+	assert.ok(findLift(shape, { top: -200, bottom: -100 }, 50, 200) < 400)
 })

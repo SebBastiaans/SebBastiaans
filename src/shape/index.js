@@ -10,7 +10,7 @@ import { clamp } from "./numbers.js"
 import { nextOpening, startOpening } from "./opening.js"
 import { createMarks } from "./marks.js"
 import { loadCar } from "./model.js"
-import { mixFall, mixPassing, mixPoses } from "./path.js"
+import { findLift, mixFall, mixPassing, mixPoses } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { hasScrolledSince, keepPlace, showShape } from "./place.js"
 import { createProjects } from "./projects.js"
@@ -272,12 +272,24 @@ function start(
 		const start = getPose(from)
 		const end = getPose(to)
 		const { movesFirst, passing, form } = getStop(from, narrowScreen.matches)
-		if (!passing) return mixPoses(movesFirst, start, end, whole)
+		if (!passing) return liftOverText(from, mixPoses(movesFirst, start, end, whole), start)
 		const getWidth = name => forms[formIndexes[name]].width
 		return mixPassing(
 			passing, { ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }, whole,
 			getTextRight(from), getScreen()
 		)
+	}
+
+	// On a narrow screen the text of Clothing is as wide as the screen and rises through the cloth, so the shape goes up
+	// ahead of it and comes back when it is gone. start: the cloth, its height is a little more than its width.
+	function liftOverText(from, pose, start) {
+		if (from !== clothing || !narrowScreen.matches) return pose
+		const [heading, text] = ["h3", "p"].map(name => stopElements[from].querySelector(name).getBoundingClientRect())
+		const pixels = canvas.clientHeight / 2 / HALF_HEIGHT
+		const half = start.scale * forms[formIndexes[stops[from].form]].width * pixels * .65
+		const middle = (1 - start.y / HALF_HEIGHT) / 2 * canvas.clientHeight
+		const lift = findLift({ bottom: middle + half }, { top: heading.top, bottom: text.bottom }, 64, innerHeight * .3)
+		return { ...pose, y: pose.y + lift / pixels }
 	}
 
 	// the right side of the text that the shape passes on its way from this stop, in pixels

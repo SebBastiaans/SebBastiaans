@@ -66,7 +66,7 @@ const getTop = locator => locator.evaluate(item => item.getBoundingClientRect().
 for (const url of ["/", "/#music"]) {
 	test(`keeps what the visitor is reading in place when the shape starts later on ${url}`, async ({ page }) => {
 		const startShape = await openWithLateShape(page, url)
-		const heading = page.locator("#cars h2")
+		const heading = page.locator("#cars h3")
 		await page.mouse.move(100, 100)
 		await page.mouse.wheel(0, await getTop(heading) - 300)
 		await expect.poll(async () => Math.abs(await getTop(heading) - 300)).toBeLessThan(2)

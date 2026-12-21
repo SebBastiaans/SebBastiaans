@@ -27,7 +27,7 @@ const intro = {
 	color: { light: "#dcdeda", dark: "#b9bfba" }, material: [0, 0, 0, .15], shadow: .2, floor: -1.35, globe: 1
 }
 const music = {
-	name: "music", form: "music", at: [0, .18], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
+	name: "music", form: "music", at: [0, .3], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
 	color: intro.color, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
 }
 

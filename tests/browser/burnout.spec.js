@@ -122,7 +122,7 @@ const isEmpty = async (page, clip) => {
 const getScreen = page => ({ x: 0, y: 0, ...page.viewportSize() })
 
 // the lines of the text of Cars on the screen
-const getTextBoxes = page => page.locator("#cars :is(h2, p)").evaluateAll(items => items.flatMap(item => {
+const getTextBoxes = page => page.locator("#cars :is(h3, p)").evaluateAll(items => items.flatMap(item => {
 	const range = document.createRange()
 	range.selectNodeContents(item)
 	return [...range.getClientRects()].map(({ left, top, width, height }) => ({ x: left, y: top, width, height }))
@@ -309,7 +309,7 @@ for (const withModel of [true, false]) test.describe(withModel ? "with the real 
 		await openPage(page)
 		await goToAmount(page, 1)
 		await expectCompleteMarks(page)
-		const measure = () => page.evaluate(() => [window.getMarks()[0].start.y, document.querySelector("#cars h2").getBoundingClientRect().top])
+		const measure = () => page.evaluate(() => [window.getMarks()[0].start.y, document.querySelector("#cars h3").getBoundingClientRect().top])
 		const before = await measure()
 		const paths = await getPaths(page)
 		await page.evaluate(() => scrollBy({ top: 200, behavior: "instant" }))
@@ -338,7 +338,7 @@ for (const withModel of [true, false]) test.describe(withModel ? "with the real 
 
 	test("holds the section during the burnout and lets it go after that", async ({ page }) => {
 		await openPage(page)
-		const getTop = () => page.locator("#cars h2").evaluate(item => item.getBoundingClientRect().top)
+		const getTop = () => page.locator("#cars h3").evaluate(item => item.getBoundingClientRect().top)
 		await goTo(page, "cars")
 		const top = await getTop()
 		const { height } = page.viewportSize()
@@ -403,7 +403,7 @@ for (const withModel of [true, false]) test.describe(withModel ? "with the real 
 		await page.waitForTimeout(1000)
 		expect((await page.screenshot()).equals(first)).toBe(true)
 		// still at Cars: the car leaves the screen together with its text
-		const measure = () => page.evaluate(() => [window.getWheels()[0].y, document.querySelector("#cars h2").getBoundingClientRect().top])
+		const measure = () => page.evaluate(() => [window.getWheels()[0].y, document.querySelector("#cars h3").getBoundingClientRect().top])
 		const before = await measure()
 		await page.evaluate(() => scrollBy({ top: 150, behavior: "instant" }))
 		await page.waitForTimeout(200)
@@ -500,7 +500,7 @@ for (const withModel of [true, false]) test.describe(withModel ? "with the real 
 			await expectNoMarks(page)
 			await expect(page.locator(".shape")).not.toHaveAttribute("data-burnout")
 			// the hold is gone and Cars is still what the visitor sees
-			await expect(page.locator("#cars h2")).toBeInViewport({ ratio: 1 })
+			await expect(page.locator("#cars h3")).toBeInViewport({ ratio: 1 })
 			await page.evaluate(() => window.contextLoser.restoreContext())
 			await page.waitForFunction(() => Math.abs(document.querySelector(".shape").dataset.burnout - .6) < .005)
 			expect(Math.abs(await page.evaluate(() => scrollY) - top)).toBeLessThan(2)
@@ -530,7 +530,7 @@ for (const withModel of [true, false]) test.describe(withModel ? "with the real 
 test("has no marks without WebGL2", async ({ page }) => {
 	await page.addInitScript(() => HTMLCanvasElement.prototype.getContext = () => null)
 	await page.goto("/")
-	await expect(page.locator("#cars h2")).toBeVisible()
+	await expect(page.locator("#cars h3")).toBeVisible()
 	await expect(page.locator(".tyre-marks")).toHaveCount(1)
 	await expect(page.locator(".tyre-marks")).toBeHidden()
 })
@@ -539,7 +539,7 @@ test.describe("without JavaScript", () => {
 	test.use({ javaScriptEnabled: false })
 	test("has no marks", async ({ page }) => {
 		await page.goto("/")
-		await expect(page.locator("#cars h2")).toBeVisible()
+		await expect(page.locator("#cars h3")).toBeVisible()
 		await expect(page.locator(".tyre-marks")).toHaveCount(1)
 		await expect(page.locator(".tyre-marks")).toBeHidden()
 	})

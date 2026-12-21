@@ -6,6 +6,11 @@ const song = await getSong()
 ---
 
 <Interest id="music" title="Music" text="Melodies, bass and nostalgia.">
+	<!-- not a heading of the section itself: Clothing and Cars follow in the sections below -->
+	<Fragment slot="group">
+		<h2 id="interests">Other interests</h2>
+		<p>Things I love outside of code.</p>
+	</Fragment>
 	{
 		song && (
 			<>

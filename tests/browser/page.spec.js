@@ -42,8 +42,10 @@ test.describe("without JavaScript", () => {
 test("shows all work and interests", async ({ page }) => {
 	await page.goto("/")
 	await expect(page.locator(".project")).toHaveCount(4)
-	for (const name of ["About", "Work", "Tech stack", "Music", "Clothing", "Cars", "Contact"])
+	for (const name of ["About", "Work", "Tech stack", "Other interests", "Contact"])
 		await expect(page.getByRole("heading", { level: 2, name, exact: true })).toBeVisible()
+	for (const name of ["Music", "Clothing", "Cars"])
+		await expect(page.getByRole("heading", { level: 3, name, exact: true })).toBeVisible()
 	expect(await page.locator("[data-stop]").evaluateAll(all => all.map(item => item.dataset.stop))).toEqual(
 		["intro", "about", "work", "stack", "music", "clothing", "cars", "contact"])
 })
