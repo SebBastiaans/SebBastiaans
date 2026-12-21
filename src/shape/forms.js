@@ -45,7 +45,7 @@ const float EQUALIZER_HEIGHT = ${EQUALIZER_HEIGHT.toFixed(8)};
 const float MUSIC_LEAN = ${stops.find(({ name }) => name === "music").turn[0].toFixed(8)};
 ${equalizer}`
 	},
-	{ name: "cloth", width: 1.9, height: 2.3, source: cloth },
+	{ name: "cloth", width: 1.9, source: cloth },
 	{ name: "car", width: 3.9, source: car },
 	// the cover over the real car, as long as the car of the formula
 	{ name: "cover", width: 3.9, source: cover }

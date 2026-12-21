@@ -10,7 +10,7 @@ import { clamp } from "./numbers.js"
 import { nextOpening, startOpening } from "./opening.js"
 import { createMarks } from "./marks.js"
 import { loadCar } from "./model.js"
-import { getClearY, mixFall, mixPassing, mixPoses, mixTuck } from "./path.js"
+import { getClearY, mixFall, mixPassing, mixPoses } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { hasScrolledSince, keepPlace, showShape } from "./place.js"
 import { createProjects } from "./projects.js"
@@ -136,9 +136,7 @@ function start(
 	// the switch only does something while the shape runs
 	if (musicView) musicView.hidden = false
 
-	// the narrow screen has the most text to pass: Clothing only passes its text there
-	const passedTexts = stops.map((_, index) => {
-		const { passing, falling } = getStop(index, true)
+	const passedTexts = stops.map(({ passing, falling }) => {
 		const { text } = passing ?? falling ?? {}
 		return text && [...document.querySelectorAll(text)]
 	})
@@ -284,19 +282,10 @@ function start(
 		const { movesFirst, passing, form } = getStop(from, narrowScreen.matches)
 		if (!passing) return mixPoses(movesFirst, start, end, whole)
 		const getWidth = name => forms[formIndexes[name]].width
-		const [first, last] = [{ ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }]
-		if (passing.tucks) return mixTuck(passing, first, last, whole, getNearText(from, start), getTextRight(from), getScreen())
-		return mixPassing(passing, first, last, whole, getTextRight(from), getScreen())
-	}
-
-	// Where the top of the rising text is, and where it is when it reaches the shape that waits at this stop, in pixels.
-	function getNearText(from, start) {
-		const top = Math.min(...passedTexts[from].map(text => text.getBoundingClientRect().top))
-		const pixels = canvas.clientHeight / 2 / HALF_HEIGHT
-		const half = start.scale * forms[formIndexes[stops[from].form]].height * pixels / 2
-		const bottom = (1 - start.y / HALF_HEIGHT) / 2 * canvas.clientHeight + half
-		// the shadow below the cloth is part of the room it needs
-		return { top, limit: bottom + 32 + half / 2 }
+		return mixPassing(
+			passing, { ...start, formWidth: getWidth(form) }, { ...end, formWidth: getWidth(stops[to].form) }, whole,
+			getTextRight(from), getScreen()
+		)
 	}
 
 	// the right side of the text that the shape passes on its way from this stop, in pixels
