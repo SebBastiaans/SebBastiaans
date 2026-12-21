@@ -78,6 +78,7 @@ for (const scheme of ["light", "dark"]) {
 				const line = getLocator(page, target.line)
 				await line.scrollIntoViewIfNeeded()
 				const rest = await getLayers(page, line)
+				const restColor = await line.evaluate(item => getComputedStyle(item).color)
 				// the accent line is not there yet, the soft one is 1px high and as wide as the text
 				expect(rest.image).toContain(palette.soft)
 				expect(rest.image).toContain(palette.accent)
@@ -89,7 +90,7 @@ for (const scheme of ["light", "dark"]) {
 				expect(hovered.sizes[0]).toBe("100% 1px")
 				expect(hovered.sizes[1]).toMatch(/^0(px)? 1px$/)
 				// the text neither moves nor changes its color
-				expect(await line.evaluate(item => getComputedStyle(item).color)).toBe(await line.evaluate(item => getComputedStyle(item).color))
+				expect(await line.evaluate(item => getComputedStyle(item).color)).toBe(restColor)
 			})
 		}
 
