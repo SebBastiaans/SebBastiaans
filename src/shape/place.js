@@ -13,6 +13,7 @@ export function showShape(root, place, onShow) {
 	isFirstStart = false
 	keepPlace(() => {
 		root.dataset.shape = "running"
+		delete root.dataset.shapeEarly
 		onShow()
 	}, place)
 	if (goesToTarget) target.scrollIntoView({ behavior: "instant" })

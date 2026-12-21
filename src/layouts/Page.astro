@@ -1,8 +1,16 @@
 ---
 import "../styles/global.css"
 import ScrollLine from "../components/ScrollLine.astro"
+// the url of the font after the build, so it can be loaded before the style asks for it
+import fontUrl from "../assets/fonts/roboto-flex.woff2?url"
 
 const { title, description } = Astro.props
+
+// The inline script in the head (no comments in it: it is part of every page): the shape starts after the page is drawn.
+// When the browser can run it (WebGL2 is there), the page already has the layout of the shape, `data-shape-early`: its
+// sections are higher and further apart, so they would all move at once when the shape starts. The shape takes over from
+// it with `data-shape`, or removes it when it can't start, see place.js and index.js. A page that never gets its script
+// goes back to the plain layout after ten seconds.
 ---
 
 <!doctype html>
@@ -13,6 +21,7 @@ const { title, description } = Astro.props
 		<title>{title}</title>
 		<meta name="description" content={description} />
 		<link rel="icon" href="/favicon.png" />
+		<link rel="preload" href={fontUrl} as="font" type="font/woff2" crossorigin />
 		<script is:inline>
 			// Sets the theme chosen with the toggle before the page is drawn, so it doesn't flash in the wrong colors.
 			// try/catch: localStorage can be blocked, then the device setting is used.
@@ -20,6 +29,13 @@ const { title, description } = Astro.props
 				const theme = localStorage.getItem("theme")
 				if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme
 			} catch {}
+		</script>
+		<script is:inline>
+			if ("WebGL2RenderingContext" in window) {
+				const root = document.documentElement
+				root.dataset.shapeEarly = ""
+				setTimeout(() => { if (!root.dataset.shape) delete root.dataset.shapeEarly }, 10000)
+			}
 		</script>
 	</head>
 	<body>

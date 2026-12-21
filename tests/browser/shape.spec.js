@@ -66,9 +66,10 @@ const getTop = locator => locator.evaluate(item => item.getBoundingClientRect().
 for (const url of ["/", "/#music"]) {
 	test(`keeps what the visitor is reading in place when the shape starts later on ${url}`, async ({ page }) => {
 		const startShape = await openWithLateShape(page, url)
-		const heading = page.locator("#cars h3")
-		await page.mouse.move(100, 100)
-		await page.mouse.wheel(0, await getTop(heading) - 300)
+		const heading = page.locator("#clothing h3")
+		// the page has the long layout of the shape already, so the way is too long for one turn of the wheel
+		const distance = await getTop(heading) - 300
+		await page.evaluate(distance => scrollBy({ top: distance, behavior: "instant" }), distance)
 		await expect.poll(async () => Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
 		await startShape()
 		expect(Math.abs(await getTop(heading) - 300)).toBeLessThan(2)

@@ -131,6 +131,8 @@ function start(
 	const renderer = tryToCreateRenderer(canvas, narrowScreen.matches)
 	if (!renderer) {
 		canvas.hidden = true
+		// the page has the layout of the shape before it starts, see Page.astro
+		delete root.dataset.shapeEarly
 		return { stop: () => startPlace, getProgress: () => startProgress }
 	}
 	// the switch only does something while the shape runs
