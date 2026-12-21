@@ -34,10 +34,10 @@ const openProject = async page => {
 	await expect(page.locator(".project-details .project-close").first()).toHaveCSS("opacity", "1")
 }
 
-// Every kind of link and button. line: the element has the line of the link, text: the element that has it
+// Every kind of link and button. line: the element has the line of the link, noRest: and no soft line at rest (the header)
 const targets = [
-	{ name: "the title in the header", line: "header > a", focus: "header > a" },
-	{ name: "a menu link", line: "header nav a >> nth=0", focus: "header nav a >> nth=0" },
+	{ name: "the title in the header", line: "header > a", focus: "header > a", noRest: true },
+	{ name: "a menu link", line: "header nav a >> nth=0", focus: "header nav a >> nth=0", noRest: true },
 	{ name: "a link in Contact", line: "#contact li a >> nth=0", focus: "#contact li a >> nth=0" },
 	{ name: "More on GitHub", line: ".work-more", focus: ".work-more" },
 	{ name: "the Apple Music link", line: ".music-controls ~ a", focus: ".music-controls ~ a" },
@@ -73,7 +73,7 @@ for (const scheme of ["light", "dark"]) {
 		test.use({ colorScheme: scheme })
 
 		for (const target of targets.filter(item => item.line)) {
-			test(`${target.name}: at rest a 1px line in the soft color, on hover the accent line is drawn`, async ({ page }) => {
+			test(`${target.name}: at rest ${target.noRest ? "no line" : "a 1px line in the soft color"}, on hover the accent line is drawn`, async ({ page }) => {
 				await prepare(page, target)
 				const line = getLocator(page, target.line)
 				await line.scrollIntoViewIfNeeded()
@@ -83,7 +83,8 @@ for (const scheme of ["light", "dark"]) {
 				expect(rest.image).toContain(palette.soft)
 				expect(rest.image).toContain(palette.accent)
 				expect(rest.sizes[0]).toMatch(/^0(px)? 1px$/)
-				expect(rest.sizes[1]).toBe("100% 1px")
+				if (target.noRest) expect(rest.sizes[1]).toMatch(/^0(px)? 1px$/)
+				else expect(rest.sizes[1]).toBe("100% 1px")
 				await line.hover()
 				await page.waitForTimeout(600)
 				const hovered = await getLayers(page, line)
