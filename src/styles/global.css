@@ -62,21 +62,79 @@ main {
 	position: relative;
 }
 
-a {
+/* The line of a link and of a project name: a soft line at rest. On hover it wipes away to the right while an accent line
+   is drawn from the left. It is a background and not an underline, because an underline can't move. The text keeps its
+   color: the accent is below 4.5:1 on the dark page. Links are centered in their box, the inline name in a button is
+   not, so they have their own place for the line. */
+a,
+.link-line {
+	--line-y: calc(50% + 0.55em);
 	color: inherit;
-	text-decoration-thickness: 1px;
-	text-underline-offset: 0.25em;
+	text-decoration: none;
+	background:
+		linear-gradient(var(--color-accent), var(--color-accent)) 0 var(--line-y) / 0 1px no-repeat,
+		linear-gradient(var(--color-soft), var(--color-soft)) 100% var(--line-y) / 100% 1px no-repeat;
+	-webkit-box-decoration-break: clone;
+	box-decoration-break: clone;
 }
 
-/* the text color stays: the accent is below 4.5:1 on the dark page */
-a:hover {
-	text-decoration-thickness: 2px;
-	/* text-underline-offset: 0.35em; */
+.link-line {
+	--line-y: calc(100% - 1px);
+	padding-bottom: 0.1em;
+}
+
+a:hover,
+button:hover .link-line {
+	background-size: 100% 1px, 0 1px;
+}
+
+/* the ring: it comes from a bit further out, with the same rounded corners everywhere. :where, so the rules of a
+   component win over these without a fight */
+:where(a, button, input, [tabindex]) {
+	border-radius: 4px;
+	outline: 2px solid transparent;
+	outline-offset: 6px;
 }
 
 :focus-visible {
 	outline: 2px solid var(--color-accent);
-	outline-offset: 4px;
+	outline-offset: 3px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+	:root {
+		--ring-transition: outline-offset 0.15s ease-out, outline-color 0.15s;
+	}
+
+	:where(a, button, input, [tabindex]) {
+		transition: var(--ring-transition);
+	}
+
+	.link-line {
+		transition: background-size 0.35s cubic-bezier(0.65, 0, 0.35, 1);
+	}
+
+	a {
+		transition: background-size 0.35s cubic-bezier(0.65, 0, 0.35, 1), var(--ring-transition);
+	}
+}
+
+/* no background and no transparent outline: the system draws the line and the ring */
+@media print, (forced-colors: active) {
+	a,
+	.link-line {
+		background: none;
+		text-decoration: underline 1px;
+		text-underline-offset: 0.25em;
+	}
+
+	:where(a, button, input, [tabindex]) {
+		outline-style: none;
+	}
+
+	:focus-visible {
+		outline-style: solid;
+	}
 }
 
 section,
@@ -304,12 +362,12 @@ html:is([data-shape="running"], [data-shape-early]) section + section {
 	   Until the fade starts they can have the focus, but a click on something invisible does nothing */
 	@media (prefers-reduced-motion: no-preference) {
 		html:is([data-shape="running"], [data-shape-early]) .branch[aria-expanded="true"] + .project-details :is(.project-text, .project-close) {
-			transition: opacity 0.3s 0.45s;
+			transition: opacity 0.3s 0.45s, var(--ring-transition);
 			animation: ignore-pointer 0.45s;
 		}
 
 		html:is([data-shape="running"], [data-shape-early]):not([data-project]) .branch {
-			transition: opacity 0.2s 0.35s;
+			transition: opacity 0.2s 0.35s, var(--ring-transition);
 			animation: ignore-pointer 0.35s;
 		}
 

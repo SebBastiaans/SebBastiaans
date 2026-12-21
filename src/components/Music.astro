@@ -105,9 +105,14 @@ const song = await getSong()
 		display: block;
 	}
 
+	/* the thin border turns accent */
+	.play:hover .play-icon {
+		border-color: var(--color-accent);
+	}
+
 	@media (prefers-reduced-motion: no-preference) {
 		.play-icon {
-			transition: scale 0.2s;
+			transition: scale 0.2s, border-color 0.2s;
 		}
 
 		.play:hover .play-icon {
@@ -173,8 +178,14 @@ const song = await getSong()
 		background: currentColor;
 	}
 
-	.music-view input:focus-visible {
-		outline: 2px solid var(--color-accent);
-		outline-offset: 3px;
+	/* the circle turns accent with its label */
+	.music-view label:hover input {
+		color: var(--color-accent);
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		.music-view input {
+			transition: color 0.2s, var(--ring-transition);
+		}
 	}
 </style>

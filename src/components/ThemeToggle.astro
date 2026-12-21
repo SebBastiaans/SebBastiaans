@@ -51,9 +51,9 @@
 		color: var(--color-text);
 	}
 
-	.theme-toggle:focus-visible {
-		outline: 2px solid var(--color-accent);
-		outline-offset: 3px;
+	/* the text keeps its contrast, the circle turns accent */
+	.theme-toggle:hover .theme-circle {
+		color: var(--color-accent);
 	}
 
 	.theme-circle {
@@ -66,7 +66,7 @@
 
 	@media (prefers-reduced-motion: no-preference) {
 		.theme-circle {
-			transition: rotate 0.4s;
+			transition: rotate 0.4s, color 0.2s;
 		}
 	}
 

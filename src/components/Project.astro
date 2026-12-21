@@ -23,7 +23,7 @@ const detailsId = `project-${slug}`
 		data-side={branch.x < 0 ? "left" : "right"}
 		style={`--branch-x: ${branch.x}; --branch-y: ${branch.y}; --index: ${index}; anchor-name: --branch-${index}`}
 		hidden
-	>{shortTitle}</button>
+	><span class="link-line">{shortTitle}</span></button>
 	<div class="project-details" id={detailsId}>
 		<!-- decoding: the image has to be there in the frame in which it takes over from the shape -->
 		<div class="project-media" style={`--ratio: ${picture.width / picture.height}`}>
@@ -52,7 +52,7 @@ const detailsId = `project-${slug}`
 				<a href={github} target="_blank" rel="noopener" aria-label={`GitHub repository of ${title}`}>GitHub</a>
 			</p>
 		</div>
-		<button class="project-close" type="button" hidden>Close</button>
+		<button class="project-close" type="button" hidden><span class="link-line">Close</span></button>
 	</div>
 	<!-- after the details: the button and the details are next to each other in the rules of global.css. Only displayed on big
 	     screens with a mouse, see there: elsewhere it is not downloaded -->
@@ -138,13 +138,6 @@ const detailsId = `project-${slug}`
 		color: inherit;
 		font: inherit;
 		text-align: left;
-		text-decoration: underline 1px;
-		text-underline-offset: 0.25em;
 		cursor: pointer;
-	}
-
-	button:hover {
-		text-decoration-thickness: 2px;
-		text-underline-offset: 0.35em;
 	}
 </style>
