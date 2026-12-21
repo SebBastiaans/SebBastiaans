@@ -50,10 +50,17 @@ for (const url of ["/", "/#music"]) {
 }
 
 // Opens the page without the shape, until load has fired. The returned function starts the shape and waits for it.
-const openWithLateShape = async (page, url) => {
+// isPlain: the page has no layout of the shape before the shape starts (as when the head script finds no WebGL2 and the
+// shape starts anyway later), so the shape makes the page long and keepPlace has to keep the place of the visitor.
+const openWithLateShape = async (page, url, isPlain = false) => {
 	await page.route("**/_astro/*.js", route => route.abort(), { times: 1 })
 	await page.goto(url)
 	await expect(page.locator("html")).not.toHaveAttribute("data-shape")
+	if (isPlain) await page.evaluate(() => {
+		delete document.documentElement.dataset.shapeEarly
+		// the layout is shorter now: the visitor is where the url says, as when the page was plain from the start
+		document.getElementById(location.hash.slice(1))?.scrollIntoView({ behavior: "instant" })
+	})
 	return async () => {
 		// ?late: the browser remembers that the first request failed
 		await page.evaluate(() => import(`${document.querySelector("script[src*='_astro']").src}?late`))
@@ -63,26 +70,30 @@ const openWithLateShape = async (page, url) => {
 
 const getTop = locator => locator.evaluate(item => item.getBoundingClientRect().top)
 
-for (const url of ["/", "/#music"]) {
-	test(`keeps what the visitor is reading in place when the shape starts later on ${url}`, async ({ page }) => {
-		const startShape = await openWithLateShape(page, url)
-		const heading = page.locator("#clothing h3")
-		// the page has the long layout of the shape already, so the way is too long for one turn of the wheel
-		const distance = await getTop(heading) - 300
-		await page.evaluate(distance => scrollBy({ top: distance, behavior: "instant" }), distance)
-		await expect.poll(async () => Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
+for (const isPlain of [false, true]) {
+	const layout = isPlain ? "from the plain layout" : "from the early layout"
+	for (const url of ["/", "/#music"]) {
+		test(`keeps what the visitor is reading in place when the shape starts later on ${url}, ${layout}`, async ({ page }) => {
+			const startShape = await openWithLateShape(page, url, isPlain)
+			expect(await page.evaluate(() => getComputedStyle(document.querySelector("#about")).minHeight === "0px")).toBe(isPlain)
+			const heading = page.locator("#clothing h3")
+			// the way is too long for one turn of the wheel in the early layout
+			const distance = await getTop(heading) - 300
+			await page.evaluate(distance => scrollBy({ top: distance, behavior: "instant" }), distance)
+			await expect.poll(async () => Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
+			await startShape()
+			expect(Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
+			await expect(page).toHaveURL(url)
+		})
+	}
+
+	test(`stays at the target of the url when the shape starts later, ${layout}`, async ({ page }) => {
+		const startShape = await openWithLateShape(page, "/#music", isPlain)
+		await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
 		await startShape()
-		expect(Math.abs(await getTop(heading) - 300)).toBeLessThan(2)
-		await expect(page).toHaveURL(url)
+		expect(Math.abs(await getTop(page.locator("#music")))).toBeLessThan(2)
 	})
 }
-
-test("stays at the target of the url when the shape starts later", async ({ page }) => {
-	const startShape = await openWithLateShape(page, "/#music")
-	await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0)
-	await startShape()
-	expect(Math.abs(await getTop(page.locator("#music")))).toBeLessThan(2)
-})
 
 test("stays at the top when the page opens normally", async ({ page }) => {
 	await page.goto("/")

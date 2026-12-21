@@ -51,9 +51,12 @@ const song = await getSong()
 		gap: 0.5rem 2rem;
 	}
 
-	/* the room of the play button, which only shows when the script has run: the text above does not move then */
-	:global(html[data-shape-early]) .music-controls {
-		min-height: 3rem;
+	/* the room of the play button, which only shows when the script has run: the text above does not move then. Not
+	   without a script: there is no button */
+	@media (scripting: enabled) {
+		.music-controls {
+			min-height: 3rem;
+		}
 	}
 
 	/* no background: a thin circle around the icon, in the text color, with the word next to it */

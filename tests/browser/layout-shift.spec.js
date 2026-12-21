@@ -44,7 +44,7 @@ test.describe("without WebGL2", () => {
 		await page.addInitScript(() => { delete window.WebGL2RenderingContext })
 		await page.route("**/*.js", route => new Promise(resolve => setTimeout(() => resolve(route.continue()), 800)))
 		await page.goto("/", { waitUntil: "commit" })
-	await page.locator("#about").waitFor({ state: "attached" })
+		await page.locator("#about").waitFor({ state: "attached" })
 		await expect(page.locator("html")).not.toHaveAttribute("data-shape-early", "")
 		expect(await page.evaluate(() => getComputedStyle(document.querySelector("#about")).minHeight)).toBe("0px")
 	})
