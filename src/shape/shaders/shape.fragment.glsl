@@ -1,11 +1,14 @@
 #version 300 es
 precision highp float;
+// the same as in the vertex shader, which shares uBarCount
+precision highp int;
 in vec3 vPosition;
 in vec3 vNormal;
 in vec2 vUv;
 in float vPointed;
 in float vArrived;
 in float vShift;
+in float vEqualizer;
 uniform vec3 uColor;
 uniform vec4 uMaterial; // gloss, weave, picture, sheen
 uniform float uSweep;
@@ -20,6 +23,9 @@ uniform float uCyber; // from 0 to 1, how far the cyberpunk look is
 uniform float uTime;
 uniform vec3 uOffset;
 uniform float uScale;
+uniform float uBars[16]; // the level of every bar of the equalizer, from 0 to 1
+uniform float uPeaks[16]; // the block that stays up above every bar, from 0 to 1
+uniform int uBarCount;
 out vec4 color;
 
 // degrees between the rows of dots
@@ -30,6 +36,12 @@ const float DOT = .54;
 const vec2 UTRECHT = vec2(5.12, 52.09);
 const vec3 CYAN = vec3(.098, .941, 1.);
 const vec3 MAGENTA = vec3(1., .169, .839);
+// the equalizer: blocks per bar, of which the lower 7 are in the color of the shape, the next 3 amber and the top 2 red
+const float BLOCKS = 12.;
+const vec3 AMBER = vec3(.851, .643, .255);
+const vec3 RED = vec3(.784, .314, .235);
+// how much of an unlit block is still visible
+const float UNLIT = .16;
 
 // a photo studio: soft light from above, and strips of light that slide along
 vec3 studio(vec3 r) {
@@ -121,6 +133,22 @@ vec3 cyberGlobe(vec3 n, vec3 v, vec4 dots) {
 	return mix(c, c + mix(CYAN, MAGENTA, step(0., vShift)) * .35, moved);
 }
 
+// The block of the equalizer at this point, like the lights of an old stereo. rgb: its color, a: how much of it is visible.
+// Between the blocks is a small gap, which grows with the equalizer.
+vec4 equalizerBlock() {
+	vec2 cell = vec2(vUv.x * float(uBarCount), (1. - vUv.y) * BLOCKS);
+	vec2 block = min(floor(cell), vec2(float(uBarCount) - 1., BLOCKS - 1.));
+	int bar = int(block.x);
+	// a block is lit up to the level of its bar, and the one that the peak is on
+	float lit = max(step(block.y + .5, uBars[bar] * BLOCKS), step(abs(block.y - min(floor(uPeaks[bar] * BLOCKS + .5), BLOCKS - 1.)), .5));
+	vec3 tone = block.y < 7. ? uColor : block.y < 10. ? AMBER : RED;
+	vec2 edge = min(fract(cell), 1. - fract(cell));
+	vec2 gap = vec2(.1, .14) * vEqualizer;
+	vec2 pixel = fwidth(cell);
+	vec2 inside = smoothstep(gap - pixel * .5, gap + pixel * .5, edge);
+	return vec4(tone, mix(UNLIT, 1., lit) * inside.x * inside.y);
+}
+
 void main() {
 	// the picture comes with the points that arrive on the panel, so the branch that goes first shows it first
 	float picture = uMaterial.z > 0. ? vArrived : 0.;
@@ -133,8 +161,10 @@ void main() {
 	float visible = 1. - smoothstep(.25, .8, max(fwidth(w.x), fwidth(w.y)));
 	float weave = (sin(w.x * 6.283) * sin(w.y * 6.283)) * visible * uMaterial.y;
 
+	// for every point, a derivative in a branch would be undefined
+	vec4 block = equalizerBlock();
 	// the branch of the project that is pointed at is green, up to the ball in the middle
-	vec3 base = mix(uColor, uAccent, smoothstep(.02, .5, vPointed) * (1. - picture));
+	vec3 base = mix(mix(uColor, block.rgb, vEqualizer), uAccent, smoothstep(.02, .5, vPointed) * (1. - picture));
 	// -.5: a bit sharper, like the browser shows the same image
 	if (uHasPicture) base = mix(base, texture(uPicture, vUv, -.5).rgb, picture * (1. - inside));
 	base *= 1. + weave * .16;
@@ -154,5 +184,7 @@ void main() {
 	float cyber = uCyber * uGlobe;
 	if (cyber > 0.) c = mix(c, cyberGlobe(n, v, dots), cyber);
 	c = mix(c, mix(uAccent, MAGENTA, cyber), dots.y * (1. - inside));
-	color = vec4(c, 1.);
+	// the canvas lets the page show through where the equalizer is not completely visible
+	float shown = mix(1., block.a, vEqualizer);
+	color = vec4(c * shown, shown);
 }

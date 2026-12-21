@@ -1,6 +1,7 @@
 import { branches } from "./branches.js"
 import { getAmount, getCar } from "./burnout.js"
 import { DISTANCE, HALF_HEIGHT } from "./camera.js"
+import { nextLevels, nextPeaks } from "./equalizer.js"
 import { findFallAmount, findHitPart, getFall, TO_WATER, TO_LINE } from "./fall.js"
 import { forms } from "./forms.js"
 import { isInsideCircle, START_LONGITUDE, turnGlobe } from "./globe.js"
@@ -27,6 +28,13 @@ const falls = stops.findIndex(({ falling }) => falling)
 const CYBER_SECONDS = .4
 const GLITCH_SECONDS = .25
 
+// the wave changes into the equalizer and back in this many seconds
+const EQUALIZER_SECONDS = .6
+
+// The levels of the equalizer when nothing moves: still bars at different heights, higher in the bass like most music.
+const getStillLevels = count =>
+	Array.from({ length: count }, (_, index) => .2 + .5 * (1 - index / count) * (.6 + .4 * Math.abs(Math.sin(index * 1.9))))
+
 // the map of the land, loaded once. It resolves to null when it can't be loaded: the globe is a plain sphere then.
 let land
 
@@ -47,6 +55,7 @@ const LONGEST_FRAME = 100
 // When the browser takes the graphics context away, the shape stops and leaves the page complete. When the context
 // comes back, it starts again at the same progress and the same quality.
 // getBands: loudness of the bass, mids and highs from 0 to 1, or null when no music plays.
+// getLevels(count): loudness of every band of the equalizer from 0 to 1, or null when no music plays.
 export function startShape(canvas, options = {}) {
 	// one for the whole visit: a restart keeps what the speed of the screen has taught
 	const speed = { state: startQuality }
@@ -82,7 +91,7 @@ export function startShape(canvas, options = {}) {
 // Starts one run of the shape: one loop, one renderer, its own listeners.
 // startProgress: the progress to continue from, or null to take the scroll position.
 // startPlace: what stop() returned of an earlier run, to put the page back exactly.
-function start(canvas, { getBands = () => null }, speed, globe, cyber, startProgress = null, startPlace) {
+function start(canvas, { getBands = () => null, getLevels = () => null }, speed, globe, cyber, startProgress = null, startPlace) {
 	const root = document.documentElement
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
@@ -98,6 +107,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	const pinned = document.querySelector(".pinned")
 	const tyreMarks = document.querySelector(".tyre-marks")
 	const marks = createMarks(tyreMarks)
+	// the switch between the wave and the equalizer at Music. There is none when the page has no song.
+	const musicView = document.querySelector(".music-view")
+	const isEqualizerChosen = () => Boolean(musicView?.querySelector("[value='equalizer']").checked)
 
 	// visible first: a hidden canvas has no size
 	canvas.hidden = false
@@ -106,6 +118,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		canvas.hidden = true
 		return { stop: () => startPlace, getProgress: () => startProgress }
 	}
+	// the switch only does something while the shape runs
+	if (musicView) musicView.hidden = false
 
 	const passedTexts = stops.map(({ passing, falling }) => {
 		const { text } = passing ?? falling ?? {}
@@ -127,6 +141,11 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	let presence = 0
 	let hasMouse = false
 	let bands = [0, 0, 0]
+	// from 0, the wave, to 1, the equalizer. A restart shows the chosen one at once.
+	let equalizer = isEqualizerChosen() ? 1 : 0
+	// the level of every bar of the equalizer and the block that stays up above it, see equalizer.js
+	let levels = []
+	let peaks = []
 	const mouse = { x: 0, y: 0, smoothX: 0, smoothY: 0 }
 	// where the mouse is on the screen in pixels, or null when it isn't there or is no mouse
 	let pointer = null
@@ -297,6 +316,27 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		}
 	}
 
+	// The choice of the visitor, and the bars: they follow the song, and without one the lowest blocks glow and move softly.
+	function updateEqualizer(delta, isStill) {
+		const target = isEqualizerChosen() ? 1 : 0
+		const reach = delta / EQUALIZER_SECONDS
+		equalizer = isStill ? target : equalizer + clamp(target - equalizer, -reach, reach)
+		const count = narrowScreen.matches ? 10 : 16
+		if (isStill) {
+			levels = getStillLevels(count)
+			peaks = levels.map(value => ({ value, hold: 0 }))
+			return
+		}
+		// a screen that becomes narrow or wide starts with empty bars
+		if (levels.length !== count) {
+			levels = Array(count).fill(0)
+			peaks = levels.map(value => ({ value, hold: 0 }))
+		}
+		const loudness = getLevels(count) ?? levels.map((_, index) => .1 + .05 * Math.sin(time * 1.3 + index * .9))
+		levels = nextLevels(levels, loudness, delta)
+		peaks = nextPeaks(peaks, levels, delta)
+	}
+
 	// The cyberpunk look is on while the mouse is inside the circle of the globe, and only while the form is still
 	// completely the sphere: from the intro up to the rest zone after About. Touch and keyboard don't get it.
 	function updateCyber(delta, isStill, state) {
@@ -408,6 +448,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 			panelHeight,
 			fall,
 			splash,
+			equalizer,
+			bars: levels,
+			peaks: peaks.map(({ value }) => value),
 			isDark: theme === "dark"
 		}
 	}
@@ -427,6 +470,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		progress = progress === null || isStill ? target : approach(progress, goal, delta, 7)
 		const isTakingOver = updateOpening(delta, isStill)
 		updateMotion(delta, isStill)
+		updateEqualizer(delta, isStill)
 		updatePointed(delta, isStill)
 		const isResting = Math.abs(progress - target) < .004
 		if (isResting && Math.abs(progress - work) <= REST) projects.loadImages()
@@ -460,6 +504,8 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		canvas.dataset.resting = isResting
 		canvas.dataset.burnout = burnout
 		canvas.dataset.fall = getFallAmount()
+		canvas.dataset.equalizer = equalizer
+		canvas.dataset.bars = levels.map(level => level.toFixed(3)).join(" ")
 		// landed or gone, and at rest, there is nothing to do until the next scroll, but the look still has to fade out
 		if (!isStill && !(!state && isResting && cyber.value === cyberTarget)) requestDraw()
 	}
@@ -532,6 +578,7 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 	document.addEventListener("themechange", requestDraw, { signal })
 	darkScheme.addEventListener("change", requestDraw, { signal })
 	reducedMotion.addEventListener("change", requestDraw, { signal })
+	musicView?.addEventListener("change", requestDraw, { signal })
 	sizes.observe(document.body)
 	sizes.observe(canvas)
 
@@ -549,6 +596,9 @@ function start(canvas, { getBands = () => null }, speed, globe, cyber, startProg
 		delete canvas.dataset.open
 		delete canvas.dataset.burnout
 		delete canvas.dataset.fall
+		delete canvas.dataset.equalizer
+		delete canvas.dataset.bars
+		if (musicView) musicView.hidden = true
 		delete stopElements[cars].dataset.tall
 		marks.clear()
 		delete root.dataset.landed

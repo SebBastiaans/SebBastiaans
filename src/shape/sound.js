@@ -1,3 +1,5 @@
+import { createBands } from "./equalizer.js"
+
 // How loud the frequencies from `from` to `to` (Hz) are, from 0 to 1. Skips the first bin, which is the constant part.
 export function loudness(spectrum, hertzPerBin, from, to) {
 	const start = Math.max(1, Math.floor(from / hertzPerBin))
@@ -8,14 +10,23 @@ export function loudness(spectrum, hertzPerBin, from, to) {
 	return total / (end - start + 1) / 255
 }
 
+// dB extra for every octave above the lowest band of the equalizer, see getLevels
+const SLOPE_PER_OCTAVE = 1.5
+
 // Connects the song to the button and to the loudness of the shape.
 // getBands: loudness of the bass, mids and highs, or null when nothing plays.
+// getLevels: loudness of every band of the equalizer, or null when nothing plays.
 export function createSound(audio, button) {
 	const listeners = new AbortController()
 	const { signal } = listeners
 	let context
 	let analyser
 	let spectrum
+	// the equalizer has its own analyser, with the settings of the first version of the site, see connect()
+	let equalizerAnalyser
+	let equalizerSpectrum
+	// the bands of the equalizer, per number of bands
+	const bands = {}
 	let hasNoWebAudio = false
 
 	// a song that failed to load keeps `paused` false, but it doesn't play
@@ -38,12 +49,23 @@ export function createSound(audio, button) {
 			analyser.fftSize = 1024
 			analyser.smoothingTimeConstant = .7
 			spectrum = new Uint8Array(analyser.frequencyBinCount)
+			equalizerAnalyser = context.createAnalyser()
+			// bins of about 11 Hz, otherwise the lowest bands share one bin and always move the same
+			equalizerAnalyser.fftSize = 4096
+			// music is mostly between -70 and -25 dB, the default -100 to -30 keeps every bar half up
+			equalizerAnalyser.minDecibels = -70
+			equalizerAnalyser.maxDecibels = -25
+			// less smoothing than the default .8, so the bars react faster
+			equalizerAnalyser.smoothingTimeConstant = .5
+			equalizerSpectrum = new Uint8Array(equalizerAnalyser.frequencyBinCount)
 			analyser.connect(context.destination)
 			// last: from here on the sound of the element only comes out through the graph
-			context.createMediaElementSource(audio).connect(analyser)
+			const source = context.createMediaElementSource(audio)
+			source.connect(analyser)
+			source.connect(equalizerAnalyser)
 		} catch {
 			context?.close()?.catch(() => {})
-			context = analyser = undefined
+			context = analyser = equalizerAnalyser = undefined
 			hasNoWebAudio = true
 		}
 	}
@@ -75,6 +97,21 @@ export function createSound(audio, button) {
 		]
 	}
 
+	function getLevels(count) {
+		if (!equalizerAnalyser || !isPlaying()) return null
+		equalizerAnalyser.getByteFrequencyData(equalizerSpectrum)
+		const hertzPerBin = context.sampleRate / equalizerAnalyser.fftSize
+		const { minDecibels, maxDecibels } = equalizerAnalyser
+		bands[count] ??= createBands(count)
+		return bands[count].map(({ from, to }) => {
+			const level = loudness(equalizerSpectrum, hertzPerBin, from, to)
+			// High sounds are much softer than bass in music, so like a real equalizer every octave gets a bit extra.
+			// Otherwise the right half hardly moves. Silence stays silent.
+			const octaves = Math.log2(from / bands[count][0].from)
+			return level && Math.min(1, level + octaves * SLOPE_PER_OCTAVE / (maxDecibels - minDecibels))
+		})
+	}
+
 	// no point in playing a song to a section nobody sees
 	const observer = new IntersectionObserver(([entry]) => entry.isIntersecting || audio.pause())
 	observer.observe(audio.closest("section"))
@@ -87,6 +124,7 @@ export function createSound(audio, button) {
 	return {
 		toggle,
 		getBands,
+		getLevels,
 		destroy() {
 			listeners.abort()
 			observer.disconnect()

@@ -1,5 +1,5 @@
-// A mono 16 bit WAV with a low sine, as long as asked
-export const makeWav = seconds => {
+// A mono 16 bit WAV with a sine, as long as asked. A low one of 60 Hz unless another frequency is asked.
+export const makeWav = (seconds, frequency = 60) => {
 	const rate = 22050
 	const samples = Math.round(rate * seconds)
 	const wav = Buffer.alloc(44 + samples * 2)
@@ -15,6 +15,6 @@ export const makeWav = seconds => {
 	wav.writeUInt16LE(16, 34)
 	wav.write("data", 36)
 	wav.writeUInt32LE(samples * 2, 40)
-	for (let index = 0; index < samples; index++) wav.writeInt16LE(Math.round(Math.sin(index / rate * 2 * Math.PI * 60) * 12000), 44 + index * 2)
+	for (let index = 0; index < samples; index++) wav.writeInt16LE(Math.round(Math.sin(index / rate * 2 * Math.PI * frequency) * 12000), 44 + index * 2)
 	return wav
 }

@@ -34,7 +34,7 @@ const { title, description } = Astro.props
 			// Without a song there is no audio element.
 			const audio = document.querySelector("audio")
 			const sound = audio && createSound(audio, document.querySelector(".play"))
-			startShape(document.querySelector(".shape"), { getBands: sound?.getBands })
+			startShape(document.querySelector(".shape"), { getBands: sound?.getBands, getLevels: sound?.getLevels })
 		</script>
 	</body>
 </html>

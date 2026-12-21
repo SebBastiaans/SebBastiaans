@@ -37,6 +37,8 @@ export function createRenderer(canvas, isNarrow) {
 	const quad = createGrid(gl, 1, 1)
 	const texture = gl.createTexture()
 	const landTexture = gl.createTexture()
+	const bars = new Float32Array(16)
+	const peaks = new Float32Array(16)
 	let hasPicture = false
 	let hasLand = false
 	let projection
@@ -149,6 +151,13 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniform1f(uniforms.uPanelHeight, state.panelHeight)
 		gl.uniform3fv(uniforms.uFall, state.fall)
 		gl.uniform2fv(uniforms.uSplash, state.splash)
+		gl.uniform1f(uniforms.uEqualizer, state.equalizer)
+		gl.uniform1i(uniforms.uBarCount, state.bars.length)
+		// the shader always has room for 16 bars
+		bars.set(state.bars)
+		peaks.set(state.peaks)
+		gl.uniform1fv(uniforms["uBars[0]"], bars)
+		gl.uniform1fv(uniforms["uPeaks[0]"], peaks)
 		gl.uniform3fv(uniforms.uColor, look.color)
 		gl.uniform4fv(uniforms.uMaterial, look.material)
 		gl.uniform1f(uniforms.uSweep, state.sweep)

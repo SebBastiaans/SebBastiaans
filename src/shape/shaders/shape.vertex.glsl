@@ -20,12 +20,15 @@ uniform float uGlobe; // how much of the globe is drawn
 uniform float uGlitch; // from 1 to 0 in the quarter of a second after the cyberpunk look starts
 uniform vec3 uFall; // the water: stretch, spread and thin, see fall.js
 uniform vec2 uSplash; // the water: rim and rings
+uniform float uEqualizer; // Music: from 0, the wave, to 1, the equalizer
+uniform int uBarCount; // the number of bars of the equalizer
 out vec3 vPosition;
 out vec3 vNormal;
 out vec2 vUv;
 out float vPointed; // how much this point belongs to a branch that is pointed at
 out float vArrived; // how far this point is on its way to the second form
 out float vShift; // how far the slice of this point is moved, in parts of the radius
+out float vEqualizer; // how much this point is the equalizer
 const float PI = 3.14159265;
 
 #include forms
@@ -72,6 +75,8 @@ void main() {
 	vPosition = local + vec3(vShift * uScale, 0., 0.) + uOffset;
 	vUv = uv;
 	vArrived = getArrived(uv);
+	float music = (uFrom == MUSIC ? 1. - vArrived : 0.) + (uTo == MUSIC ? vArrived : 0.);
+	vEqualizer = music * smoothstep(0., 1., uEqualizer);
 	vPointed = 0.;
 	for (int index = 0; index < 4; index++) vPointed += uBranches[index] * branchShare(sphere(uv), index);
 	gl_Position = uProjection * vec4(vPosition, 1.);

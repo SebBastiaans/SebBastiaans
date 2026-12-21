@@ -11,13 +11,27 @@ const song = await getSong()
 			<>
 				<!-- a 30 second preview, played through the analyser of the shape, so it needs crossorigin -->
 				<audio src={song.previewUrl} crossorigin="anonymous" preload="none" />
-				<button type="button" class="play" hidden>
-					<span class="play-icon" aria-hidden="true">
-						<svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
-						<svg class="icon-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
-					</span>
-					<span class="play-label">Play</span>
-				</button>
+				<div class="music-controls">
+					<button type="button" class="play" hidden>
+						<span class="play-icon" aria-hidden="true">
+							<svg class="icon-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" /></svg>
+							<svg class="icon-pause" viewBox="0 0 24 24"><path d="M7 5h3.5v14H7zM13.5 5H17v14h-3.5z" /></svg>
+						</span>
+						<span class="play-label">Play</span>
+					</button>
+					<!-- hidden until the shape runs, see index.js: without the shape the choice does nothing -->
+					<fieldset class="music-view" hidden>
+						<legend>Animation</legend>
+						<label>
+							<input type="radio" name="music-view" value="wave" checked />
+							Wave
+						</label>
+						<label>
+							<input type="radio" name="music-view" value="equalizer" />
+							Equalizer
+						</label>
+					</fieldset>
+				</div>
 				<a href={song.appleMusicUrl}>What Goes Around...Comes Around</a>
 			</>
 		)
@@ -25,6 +39,13 @@ const song = await getSong()
 </Interest>
 
 <style>
+	.music-controls {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.5rem 2rem;
+	}
+
 	/* no background: a thin circle around the icon, in the text color, with the word next to it */
 	.play {
 		min-height: 3rem;
@@ -42,6 +63,11 @@ const song = await getSong()
 	/* a display of its own would win over the attribute */
 	.play[hidden] {
 		display: none;
+	}
+
+	/* as wide as "Pause", so the switch next to it doesn't move when the word changes */
+	.play-label {
+		min-width: 2.75em;
 	}
 
 	.play-icon {
@@ -77,5 +103,68 @@ const song = await getSong()
 		.play:hover .play-icon {
 			scale: 1.06;
 		}
+	}
+
+	/* no border and no background: the chosen option in the text color with a filled circle, the other one softer with an
+	   open circle */
+	.music-view {
+		display: flex;
+		gap: 1.5rem;
+		padding: 0;
+		border: 0;
+	}
+
+	/* a display of its own would win over the attribute */
+	.music-view[hidden] {
+		display: none;
+	}
+
+	/* still read by screen readers: it says what the two options are for */
+	legend {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
+		white-space: nowrap;
+	}
+
+	.music-view label {
+		min-height: 3rem;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.5rem;
+		color: var(--color-soft);
+		cursor: pointer;
+	}
+
+	.music-view label:hover,
+	.music-view label:has(:checked) {
+		color: var(--color-text);
+	}
+
+	/* the circle is the radio button itself, so it keeps its keyboard and screen reader behaviour */
+	.music-view input {
+		appearance: none;
+		width: 0.75rem;
+		height: 0.75rem;
+		margin: 0;
+		border: 1.5px solid currentColor;
+		border-radius: 50%;
+		/* a form control doesn't take the color of its label by itself */
+		color: inherit;
+		cursor: pointer;
+		/* a layer of its own: in the page Chromium now and then paints the edge of the small circle a shade differently,
+		   so a still page would not stay still */
+		will-change: transform;
+	}
+
+	.music-view input:checked {
+		background: currentColor;
+	}
+
+	.music-view input:focus-visible {
+		outline: 2px solid var(--color-accent);
+		outline-offset: 3px;
 	}
 </style>
