@@ -1,3 +1,4 @@
+import { GROUND } from "./model.js"
 import { mix } from "./numbers.js"
 
 // What the shape looks like at every stop of the page.
@@ -41,6 +42,15 @@ const car = {
 	shadow: .5, floor: -.42, globe: 0
 }
 
+const clothing = {
+	name: "clothing", form: "cloth", at: [-.4, 0], size: 1.18, fit: .42, turn: [0, .3], follow: 1,
+	color: { light: "#c9cbc2", dark: "#8f9992" }, material: [0, 1, 0, .4], shadow: 0, floor: -1.5, globe: 0
+}
+
+// What Cars and Contact are instead when the real car is there: the fabric of Clothing has fallen over it as a cover,
+// with its color and weave, on the ground of the real tyres. See model.js.
+export const covered = { form: "cover", color: clothing.color, material: clothing.material, floor: GROUND }
+
 export const stops = [
 	intro,
 	{ ...intro, name: "about", at: [-.44, 0], size: .8, fit: .4, passing: {
@@ -55,10 +65,7 @@ export const stops = [
 		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0], globe: 0
 	},
 	music,
-	{
-		name: "clothing", form: "cloth", at: [-.4, 0], size: 1.18, fit: .42, turn: [0, .3], follow: 1,
-		color: { light: "#c9cbc2", dark: "#8f9992" }, material: [0, 1, 0, .4], shadow: 0, floor: -1.5, globe: 0
-	},
+	clothing,
 	{ ...car, name: "cars", at: [.08, .24], size: 1.2, fit: .74 },
 	// no place: the car has left between Cars and Contact, see burnout.js
 	{ ...car, name: "contact" }
@@ -79,14 +86,17 @@ const narrow = {
 	cars: { at: [0, .24], size: 1.2, fit: .88 }
 }
 
-// values that change on a very low screen, a small phone on its side: there the smoke would touch the text of Cars
+// values that change on a very low screen, a phone on its side: there the back of the car and the smoke would touch the
+// text of Cars, which is right below them
 const low = {
-	cars: { at: [0, .38] }
+	cars: { at: [.12, .42], size: 1 }
 }
 
-export function getStop(index, isNarrow, isLow = false) {
+// isCovered: the real car is there, and Cars and Contact are the cover over it
+export function getStop(index, isNarrow, isLow = false, isCovered = false) {
 	const stop = stops[index]
-	return { ...stop, ...(isNarrow && narrow[stop.name]), ...(isLow && low[stop.name]) }
+	const isCar = stop.form === "car"
+	return { ...stop, ...(isNarrow && narrow[stop.name]), ...(isLow && low[stop.name]), ...(isCar && isCovered && covered) }
 }
 
 // turned: how far the turn is, when it isn't as far as the rest

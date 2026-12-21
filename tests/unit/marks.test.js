@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { getBackWheels, getCar } from "../../src/shape/burnout.js"
+import { FORMULA_CAR, getBackWheels, getCar, REAL_CAR } from "../../src/shape/burnout.js"
 import { HALF_HEIGHT, rotate, toScreen } from "../../src/shape/camera.js"
 import { createMarks } from "../../src/shape/marks.js"
 
@@ -12,20 +12,20 @@ const createElement = () => {
 
 const getPoints = ({ d }) => d.match(/[\d.-]+ [\d.-]+/g).map(pair => pair.split(" ").map(Number))
 
-for (const [width, height] of [[1440, 900], [390, 844], [568, 320]]) {
-	test(`a mark ends exactly under its wheel and never lies over itself at ${width} × ${height}`, () => {
+for (const [width, height] of [[1440, 900], [390, 844], [568, 320]]) for (const [name, chassis] of [["formula", FORMULA_CAR], ["real", REAL_CAR]]) {
+	test(`a mark ends exactly under the wheel of the ${name} car and never lies over itself at ${width} × ${height}`, () => {
 		const element = createElement()
 		const marks = createMarks(element)
 		const halfWidth = HALF_HEIGHT * width / height
 		const pose = { x: 0, y: .24 * HALF_HEIGHT, scale: Math.min(1.2, .74 * 2 * halfWidth / 3.9) }
 		for (let amount = .15; amount < .85; amount += .01) {
-			const car = getCar(amount, pose, halfWidth, 0)
+			const car = getCar(amount, pose, halfWidth, 0, chassis)
 			marks.draw(amount, car, { width, height })
 			element.paths.forEach((path, side) => {
 				const points = getPoints(path)
 				const top = points.slice(0, points.length / 2)
 				const [endX, endY] = top.at(-1)
-				const [x, y, z] = rotate(car.ground, getBackWheels(amount, car.reach)[side]).map(value => value * pose.scale)
+				const [x, y, z] = rotate(car.ground, getBackWheels(amount, car.chassis, car.reach)[side]).map(value => value * pose.scale)
 				const wheel = toScreen([x + pose.x, y + pose.y, z], { width, height })
 				assert.ok(Math.hypot(endX - wheel.x, endY - wheel.y) < .2, `${endX} ${endY} at ${amount}`)
 				// the upper edge goes to the right, the lower edge comes back

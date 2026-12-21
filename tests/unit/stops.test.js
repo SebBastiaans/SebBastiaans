@@ -80,3 +80,19 @@ test("contact is the car without a place of its own", () => {
 	}
 	assert.deepEqual(mixStops(cars, contact, .5, "dark"), mixStops(cars, cars, 0, "dark"))
 })
+
+test("with the real car, Cars and Contact are the cover in the fabric of Clothing, on the ground of the real tyres", () => {
+	const index = stops.findIndex(({ name }) => name === "cars")
+	const clothing = stops.find(({ name }) => name === "clothing")
+	for (const isNarrow of [false, true]) for (const at of [index, index + 1]) {
+		const plain = getStop(at, isNarrow)
+		const stop = getStop(at, isNarrow, false, true)
+		assert.equal(stop.form, "cover")
+		assert.deepEqual(stop.color, clothing.color)
+		assert.deepEqual(stop.material, clothing.material)
+		assert.ok(Math.abs(stop.floor - -.580565) < 1e-6)
+		// in the same place and turn as the car of the formula
+		assert.deepEqual([stop.at, stop.size, stop.fit, stop.turn, stop.shadow], [plain.at, plain.size, plain.fit, plain.turn, plain.shadow])
+	}
+	assert.equal(getStop(index - 1, false, false, true).form, "cloth")
+})

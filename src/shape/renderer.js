@@ -1,7 +1,7 @@
 import { CLOUDS } from "./burnout.js"
 import { createRotation, DISTANCE, FOCAL } from "./camera.js"
 import { forms, formsSource } from "./forms.js"
-import { GROUND, WHEELS } from "./model.js"
+import { COVER_COLUMNS, COVER_ROWS, GROUND, WHEELS } from "./model.js"
 import { mix } from "./numbers.js"
 import shapeVertex from "./shaders/shape.vertex.glsl?raw"
 import shapeFragment from "./shaders/shape.fragment.glsl?raw"
@@ -40,14 +40,15 @@ export function createRenderer(canvas, isNarrow) {
 	try {
 		for (const [vertex, fragment, attributes] of [
 			[shapeVertex.replace("#include forms", formsSource), shapeFragment.replace("#include studio", studio)],
-			[shadowVertex, shadowFragment], [smokeVertex, smokeFragment],
-			[carVertex, carFragment.replace("#include studio", studio), ["position", "normal", "color", "part"]]
+			[shadowVertex, shadowFragment], [smokeVertex, smokeFragment]
 		]) programs.push(createProgram(gl, vertex, fragment, attributes))
 	} catch (error) {
 		for (const { program } of programs) gl.deleteProgram(program)
 		throw error
 	}
-	const [shape, shadow, smoke, carProgram] = programs
+	const [shape, shadow, smoke] = programs
+	// the browser can build a program in the background, so the page doesn't wait for the one of the real car
+	const parallel = gl.getExtension("KHR_parallel_shader_compile")
 	const grid = isNarrow ? createGrid(gl, 240, 130) : createGrid(gl, 320, 180)
 	const quad = createGrid(gl, 1, 1)
 	const texture = gl.createTexture()
@@ -56,8 +57,10 @@ export function createRenderer(canvas, isNarrow) {
 	const peaks = new Float32Array(16)
 	let hasPicture = false
 	let hasLand = false
-	// the real car, once it is there
+	// the real car and its program, once they are there, and the cover over it
 	let car = null
+	let carProgram = null
+	let coverTexture = null
 	let projection
 
 	gl.enable(gl.DEPTH_TEST)
@@ -107,9 +110,19 @@ export function createRenderer(canvas, isNarrow) {
 		hasLand = true
 	}
 
-	// the real car, see model.js. The cover follows in the next step.
-	function setCar({ car: { positions, normals, colors, materials, wheels, indexes } }) {
-		deleteMesh(car)
+	// The real car and its cover, see model.js. Its program is only made now: most visitors never get here. It is ready
+	// when hasCar() says so. When it can't be made the car of the formula stays.
+	function setCar({ car: { positions, normals, colors, materials, wheels, indexes }, cover }) {
+		if (car) return
+		carProgram = { linking: linkProgram(gl, carVertex, carFragment.replace("#include studio", studio), ["position", "normal", "color", "part"]) }
+		coverTexture = gl.createTexture()
+		gl.activeTexture(gl.TEXTURE2)
+		gl.bindTexture(gl.TEXTURE_2D, coverTexture)
+		gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB32F, COVER_COLUMNS, COVER_ROWS, 0, gl.RGB, gl.FLOAT, cover)
+		// read with texelFetch, which needs no filter, but a texture without smaller versions must not ask for them
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+		gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+		gl.activeTexture(gl.TEXTURE0)
 		const parts = new Uint8Array(materials.length * 2)
 		materials.forEach((material, index) => {
 			parts[index * 2] = material
@@ -134,6 +147,29 @@ export function createRenderer(canvas, isNarrow) {
 		car = { vertexArray, buffers: [...buffers, indexBuffer], count: indexes.length }
 	}
 
+	// Whether the real car can be drawn: true, false, or null while its program is still being built. When that fails the
+	// car of the formula stays, and the console says why. isUrgent: the real car was there already, so it waits for its
+	// program instead.
+	function hasCar(isUrgent = false) {
+		if (!carProgram?.linking) return Boolean(carProgram)
+		const isBuilding = parallel && !gl.getProgramParameter(carProgram.linking.program, parallel.COMPLETION_STATUS_KHR)
+		if (isBuilding && !isUrgent) return null
+		try {
+			carProgram = finishProgram(gl, carProgram.linking)
+			return true
+		} catch (error) {
+			console.error(error)
+			deleteCar()
+			return false
+		}
+	}
+
+	function deleteCar() {
+		deleteMesh(car)
+		gl.deleteTexture(coverTexture)
+		carProgram = car = coverTexture = null
+	}
+
 	function clear() {
 		gl.clearColor(0, 0, 0, 0)
 		gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
@@ -146,7 +182,7 @@ export function createRenderer(canvas, isNarrow) {
 		projection[9] = 2 * state.shift / canvas.clientHeight
 		clear()
 		if (!state.isAway) {
-			const amount = car ? state.model.amount : 0
+			const amount = carProgram?.uniforms ? state.model.amount : 0
 			const cut = amount <= 0 ? [FAR_AWAY, 0] : amount >= 1 ? [-FAR_AWAY, 0] : [mix(HALF_LENGTH + EDGE, -HALF_LENGTH - EDGE, amount), EDGE]
 			// the shadow stays flat on the ground
 			if (state.look.shadow > .01) drawShadow(state, [x, y, z - DISTANCE], createRotation(lean, turn), amount)
@@ -216,6 +252,7 @@ export function createRenderer(canvas, isNarrow) {
 		gl.uniform1f(uniforms.uLongitude, state.longitude)
 		gl.uniform1i(uniforms.uLand, 1)
 		gl.uniform1i(uniforms.uHasLand, Number(hasLand))
+		gl.uniform1i(uniforms.uCover, 2)
 		gl.uniform1f(uniforms.uCyber, state.cyber)
 		gl.uniform1f(uniforms.uGlitch, state.glitch)
 		gl.uniform3fv(uniforms.uAccent, state.isDark ? ACCENT.dark : ACCENT.light)
@@ -260,7 +297,10 @@ export function createRenderer(canvas, isNarrow) {
 
 	function destroy() {
 		for (const { program } of programs) gl.deleteProgram(program)
-		for (const mesh of [grid, quad, car]) deleteMesh(mesh)
+		gl.deleteProgram(carProgram?.program ?? carProgram?.linking.program ?? null)
+		for (const shader of carProgram?.linking?.shaders ?? []) gl.deleteShader(shader)
+		deleteCar()
+		for (const mesh of [grid, quad]) deleteMesh(mesh)
 		gl.deleteTexture(texture)
 		gl.deleteTexture(landTexture)
 	}
@@ -271,29 +311,39 @@ export function createRenderer(canvas, isNarrow) {
 		for (const buffer of mesh.buffers) gl.deleteBuffer(buffer)
 	}
 
-	return { resize, setPicture, setLand, setCar, draw, clear, destroy }
+	return { resize, setPicture, setLand, setCar, hasCar, draw, clear, destroy }
 }
 
 // attributes: the names of the inputs of the vertex shader, in the order of their locations
 function createProgram(gl, vertex, fragment, attributes = ["uv"]) {
+	return finishProgram(gl, linkProgram(gl, vertex, fragment, attributes))
+}
+
+// Starts to build a program, without waiting for it: asking whether it worked waits until it is done.
+function linkProgram(gl, vertex, fragment, attributes) {
 	const program = gl.createProgram()
-	const fail = message => {
-		gl.deleteProgram(program)
-		throw new Error(message)
-	}
-	for (const [type, source] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+	const shaders = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([type, source]) => {
 		const shader = gl.createShader(type)
 		gl.shaderSource(shader, source)
 		gl.compileShader(shader)
-		const error = !gl.getShaderParameter(shader, gl.COMPILE_STATUS) && gl.getShaderInfoLog(shader)
 		gl.attachShader(program, shader)
-		// the program keeps its shaders until the program itself is deleted
-		gl.deleteShader(shader)
-		if (error !== false) fail(error)
-	}
+		return shader
+	})
 	attributes.forEach((name, location) => gl.bindAttribLocation(program, location, name))
 	gl.linkProgram(program)
-	if (!gl.getProgramParameter(program, gl.LINK_STATUS)) fail(gl.getProgramInfoLog(program))
+	return { program, shaders }
+}
+
+// Throws with the message of the browser when the program doesn't work, and deletes it then.
+function finishProgram(gl, { program, shaders }) {
+	const error = shaders.map(shader => !gl.getShaderParameter(shader, gl.COMPILE_STATUS) && gl.getShaderInfoLog(shader)).find(Boolean)
+	// the program keeps its shaders until the program itself is deleted
+	for (const shader of shaders) gl.deleteShader(shader)
+	const message = error || (!gl.getProgramParameter(program, gl.LINK_STATUS) && gl.getProgramInfoLog(program))
+	if (message) {
+		gl.deleteProgram(program)
+		throw new Error(message)
+	}
 	const uniforms = {}
 	for (let index = 0; index < gl.getProgramParameter(program, gl.ACTIVE_UNIFORMS); index++) {
 		const { name } = gl.getActiveUniform(program, index)

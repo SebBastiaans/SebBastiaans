@@ -1,5 +1,5 @@
 import { branches } from "./branches.js"
-import { getAmount, getCar } from "./burnout.js"
+import { FORMULA_CAR, getAmount, getCar, getSpinSpeed, REAL_CAR } from "./burnout.js"
 import { DISTANCE, HALF_HEIGHT } from "./camera.js"
 import { nextLevels, nextPeaks } from "./equalizer.js"
 import { findFallAmount, findHitPart, getFall, TO_WATER, TO_LINE } from "./fall.js"
@@ -22,6 +22,7 @@ import { getStop, mixStops, panel, stops } from "./stops.js"
 const formIndexes = Object.fromEntries(forms.map(({ name }, index) => [name, index]))
 const work = stops.findIndex(({ name }) => name === "work")
 const music = stops.findIndex(({ name }) => name === "music")
+const clothing = stops.findIndex(({ name }) => name === "clothing")
 const cars = stops.findIndex(({ name }) => name === "cars")
 // the stop that falls like water to the next one
 const falls = stops.findIndex(({ falling }) => falling)
@@ -50,10 +51,9 @@ function loadLand() {
 	return land
 }
 
-// The real car takes the place of the car of the formula in this part of the way to Cars, while the shape rests there
-// already, or in this many seconds when it arrives later, see model.js. It is complete a bit before the stop: the page
-// rests on whole pixels, so the progress is often a bit less than the stop. For now the car of the formula does the
-// whole burnout, from its first pixel: the marks and the smoke belong to the wheels of that car.
+// The real car takes the place of the cover in this part of the way to Cars, while the shape rests there already, or of
+// the car of the formula in this many seconds when it arrives later, see model.js. It is complete a bit before the stop:
+// the page rests on whole pixels, so the progress is often a bit less than the stop.
 const MODEL_WAY = [cars - REST, cars - .05]
 const MODEL_SECONDS = .6
 
@@ -75,8 +75,9 @@ export function startShape(canvas, options = {}) {
 	const listeners = new AbortController()
 	const { signal } = listeners
 	// The real car: loaded once for the whole visit, so a restart doesn't ask for it again. data: what loadCar() gave, or
-	// undefined while it isn't asked for. shown: from 0 to 1, how far it is there since it arrived.
-	const model = { data: undefined, shown: 0, load: () => model.data ??= loadCar(signal) }
+	// undefined while it isn't asked for. shown: from 0 to 1, how far it is there since it arrived. isCovered: Cars is
+	// the cover over the real car instead of the car of the formula.
+	const model = { data: undefined, shown: 0, isCovered: false, load: () => model.data ??= loadCar(signal) }
 	let running = start(canvas, options, speed, globe, cyber, model)
 	let savedProgress = null
 	let savedPlace
@@ -110,7 +111,7 @@ function start(
 	const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)")
 	const darkScheme = matchMedia("(prefers-color-scheme: dark)")
 	const narrowScreen = matchMedia("(width < 800px)")
-	const lowScreen = matchMedia("(height <= 360px)")
+	const lowScreen = matchMedia("(height <= 420px)")
 	const canHover = matchMedia("(hover: hover)")
 	const stopElements = stops.map(({ name }) => document.querySelector(`[data-stop="${name}"]`))
 	// where a tracked form lies
@@ -173,17 +174,21 @@ function start(
 	let opening = startOpening
 	// the image of the page is in charge of the opened project, and nothing is drawn
 	let isLanded = false
-	// where Cars starts to stay in its place, for how many pixels of scrolling, and the part of that the page has scrolled
+	// where Cars starts to stay in its place, for how many pixels of scrolling, and the part of that the page has scrolled,
+	// null before the first frame
 	let holdStart = 0
 	let hold = 0
-	let heldPart = 0
+	let heldPart = null
 	// the size of the canvas in the page that it was drawn for
 	let drawnSize = {}
 	// the car has left and the canvas is empty
 	let isGone = false
-	// the real car is asked for, and it is there
+	// the real car is asked for, and it can be drawn
 	let isAskingModel = false
+	let isBuildingCar = false
 	let hasModel = false
+	// how far the back wheels have spun by themselves while the burnout stood still, in radians
+	let spun = 0
 
 	function measureStops() {
 		centers = stopElements.map((element, index) => {
@@ -202,15 +207,18 @@ function start(
 	}
 
 	// When the layout moves Work, for example when a phone is turned, an open project comes along into the screen. The car
-	// keeps its moment of the burnout. The address bar of a phone also changes the size of the screen, but it moves nothing
-	// in the page.
+	// keeps its moment of the burnout, also at the very start and end of the hold: there the browser doesn't keep the page
+	// in its place when the text above changes, for example when the fonts arrive after a reload at Cars. The address bar
+	// of a phone also changes the size of the screen, but it moves nothing in the page.
 	function followLayout() {
 		const before = { center: centers?.[work], holdStart, hold }
 		measureStops()
 		if (projects?.getOpen() != null && Math.abs(centers[work] - before.center) > 1) showStage()
 		const hasMoved = Math.abs(holdStart - before.holdStart) > 1 || Math.abs(hold - before.hold) > 1
-		if (!hasMoved || !hold || heldPart <= 0 || heldPart >= 1) return
-		scrollTo({ top: holdStart + heldPart * hold, behavior: "instant" })
+		// a pixel or two outside the hold is the page resting on whole pixels at its start or end
+		const margin = 2 / before.hold
+		if (!hasMoved || !hold || heldPart === null || heldPart < -margin || heldPart > 1 + margin) return
+		scrollTo({ top: holdStart + clamp(heldPart, 0, 1) * hold, behavior: "instant" })
 		progress = null
 	}
 
@@ -249,7 +257,7 @@ function start(
 
 	// where the form of a stop is and how big, in the units of the forms
 	function getPose(index) {
-		const stop = getStop(index, narrowScreen.matches, lowScreen.matches)
+		const stop = getStop(index, narrowScreen.matches, lowScreen.matches, isCovered())
 		if (stop.isTracked) return toPose(snapToPixels(formElements[index].getBoundingClientRect()), stop.form)
 		return {
 			x: stop.at[0] * halfWidth,
@@ -413,8 +421,8 @@ function start(
 			}
 		}
 		const { from, to, mix: whole } = findSegment(progress, stops.length)
-		const start = getStop(from, narrowScreen.matches)
-		const end = getStop(to, narrowScreen.matches)
+		const start = getStop(from, narrowScreen.matches, false, isCovered())
+		const end = getStop(to, narrowScreen.matches, false, isCovered())
 		const change = from === falls ? getWater(start, end) : getPath(from, to, whole)
 		return { start, end, first: [0, 0, 0], panelHeight: 0, ...change }
 	}
@@ -438,16 +446,26 @@ function start(
 		model.load().then(data => {
 			if (!data || isStopped) return
 			renderer.setCar(data)
-			hasModel = true
 			requestDraw()
 		})
 	}
 
-	// How far the real car has taken the place of the car of the formula, from 0 to 1.
+	const isCovered = () => model.isCovered && hasModel
+
+	// How far the real car has taken the place of the cover or the car of the formula, from 0 to 1. It only starts to come
+	// while that car isn't in the burnout: when it arrives during the burnout, the car of the formula finishes it.
 	function updateModel(delta, isStill, burnout) {
+		// after a restart the real car was already there: then the page waits for its program
+		const carState = renderer.hasCar(model.shown > 0)
+		isBuildingCar = carState === null
+		hasModel = carState === true
 		if (!hasModel) return 0
-		model.shown = isStill ? 1 : Math.min(1, model.shown + delta / MODEL_SECONDS)
-		return burnout > 0 ? 0 : Math.min(model.shown, findPart(progress, MODEL_WAY))
+		if (model.shown > 0 || burnout === 0) model.shown = isStill ? 1 : Math.min(1, model.shown + delta / MODEL_SECONDS)
+		const amount = Math.min(model.shown, findPart(progress, MODEL_WAY))
+		// the cover takes the place of the car of the formula where that can't be seen: while the shape is still the cloth,
+		// or completely behind the real car
+		if (model.shown === 1 && (progress <= clothing + REST || amount === 1)) model.isCovered = true
+		return amount
 	}
 
 	function createState(car, shift, modelAmount) {
@@ -487,8 +505,7 @@ function start(
 			equalizer,
 			bars: levels,
 			peaks: peaks.map(({ value }) => value),
-			// the wheels of the real car stand still for now
-			model: { amount: modelAmount, spin: [0, 0] },
+			model: { amount: modelAmount, spin: [car.spin.back + spun, car.spin.front] },
 			isDark: theme === "dark"
 		}
 	}
@@ -519,8 +536,9 @@ function start(
 		isGone = burnout === 1
 		if (isGone && !wasGone) renderer.clear()
 		const { top } = pinned.getBoundingClientRect()
-		heldPart = hold ? (scrollY - holdStart) / hold : 0
-		const car = getCar(burnout, getPose(cars), halfWidth, time)
+		heldPart = hold ? (scrollY - holdStart) / hold : null
+		const car = getCar(burnout, getPose(cars), halfWidth, time, hasModel && model.shown > 0 ? REAL_CAR : FORMULA_CAR)
+		if (!isStill) spun += delta * getSpinSpeed(burnout)
 		marks.draw(burnout, car, drawnSize)
 		marks.hold(top >= 0 && burnout > 0 && !isGone)
 		const state = isLanded || isGone ? null : createState(car, getShift(top), modelAmount)
@@ -547,8 +565,11 @@ function start(
 		canvas.dataset.equalizer = equalizer
 		canvas.dataset.bars = levels.map(level => level.toFixed(3)).join(" ")
 		canvas.dataset.model = modelAmount
+		canvas.dataset.car = car.chassis === REAL_CAR ? "real" : "formula"
 		// landed or gone, and at rest, there is nothing to do until the next scroll, but the look still has to fade out
 		if (!isStill && !(!state && isResting && cyber.value === cyberTarget)) requestDraw()
+		// asks the program of the real car every frame until it is built, also when nothing moves
+		else if (isBuildingCar) requestDraw()
 	}
 
 	// a slow screen gets fewer pixels
@@ -640,6 +661,7 @@ function start(
 		delete canvas.dataset.equalizer
 		delete canvas.dataset.bars
 		delete canvas.dataset.model
+		delete canvas.dataset.car
 		if (musicView) musicView.hidden = true
 		delete stopElements[cars].dataset.tall
 		marks.clear()

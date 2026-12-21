@@ -8,6 +8,7 @@ import wave from "./shaders/forms/wave.glsl?raw"
 import equalizer from "./shaders/forms/equalizer.glsl?raw"
 import cloth from "./shaders/forms/cloth.glsl?raw"
 import car from "./shaders/forms/car.glsl?raw"
+import cover from "./shaders/forms/cover.glsl?raw"
 
 // the water keeps the shape of the blob, with its branches this part of their length, see water.glsl
 const WATER_ARMS = .7
@@ -44,7 +45,9 @@ const float MUSIC_LEAN = ${stops.find(({ name }) => name === "music").turn[0].to
 ${equalizer}`
 	},
 	{ name: "cloth", width: 1.9, source: cloth },
-	{ name: "car", width: 3.9, source: car }
+	{ name: "car", width: 3.9, source: car },
+	// the cover over the real car, as long as the car of the formula
+	{ name: "cover", width: 3.9, source: cover }
 ]
 
 // all forms, and one function that picks a form by its index in the list. MUSIC: the index of the form of Music.
