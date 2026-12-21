@@ -189,3 +189,23 @@ test("with reduced motion there is only the blob or the line", async ({ page }) 
 		expect(["0", "1"]).toContain(await page.locator(".shape").getAttribute("data-fall"))
 	}
 })
+
+// the water and the line of Tech stack are as neutral as the blob at Work: nothing in them is green like the accent
+for (const scheme of ["light", "dark"]) {
+	test(`the line at Tech stack is not in the accent color in ${scheme} mode`, async ({ page }) => {
+		await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
+		await open(page)
+		await goTo(page, "stack")
+		await page.addStyleTag({ content: "header, main { visibility: hidden }" })
+		const { data, info } = await sharp(await page.screenshot()).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+		let [drawn, green] = [0, 0]
+		for (let index = 0; index < data.length; index += info.channels) {
+			const [red, greenValue, blue] = [data[index], data[index + 1], data[index + 2]]
+			// the accent is clearly greener than red (+42 and +51); the neutral colors are within a few steps
+			if (greenValue - red >= 20 && greenValue - blue >= 5) green++
+			if (Math.abs(red - (scheme === "light" ? 0xf0 : 0x15)) > 8) drawn++
+		}
+		expect(drawn).toBeGreaterThan(30)
+		expect(green).toBe(0)
+	})
+}

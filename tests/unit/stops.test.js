@@ -25,8 +25,10 @@ test("Music has the neutral color of Work, not the accent", () => {
 	for (const theme of ["light", "dark"]) assert.notEqual(byName("music").color[theme], accent[theme], theme)
 })
 
-test("Tech stack keeps the accent color, the water ends in it", () => {
-	assert.deepEqual(byName("stack").color, { light: "#3a645c", dark: "#4f8278" })
+test("Tech stack has the neutral color of Work, not the accent, so the water stays white", () => {
+	const accent = { light: "#3a645c", dark: "#4f8278" }
+	assert.deepEqual(byName("stack").color, byName("work").color)
+	for (const theme of ["light", "dark"]) assert.notEqual(byName("stack").color[theme], accent[theme], theme)
 })
 
 test("the look takes the colors of the chosen theme, from 0 to 1", () => {

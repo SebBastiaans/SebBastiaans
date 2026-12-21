@@ -58,11 +58,11 @@ export const stops = [
 		text: ".work-intro", change: [.6, 1], aside: [.06, .5], middle: [0, .4], down: [.5, .9], arrive: [.78, 1], home: [.85, 1]
 	} },
 	{
-		name: "work", form: "branches", isTracked: true, element: ".blob", turn: [0, 0], follow: 0, color: { light: "#3a645c", dark: "#4f8278" },
+		name: "work", form: "branches", isTracked: true, element: ".blob", turn: [0, 0], follow: 0, color: intro.color,
 		material: intro.material, shadow: 0, floor: intro.floor, globe: 0, falling: { text: ".work-more, #stack h2", aside: [0, .3] }
 	},
 	{
-		name: "stack", form: "wave", isTracked: true, movesFirst: [.6, 1], turn: [.5, 0], follow: 0, color: { light: "#3a645c", dark: "#4f8278" },
+		name: "stack", form: "wave", isTracked: true, movesFirst: [.6, 1], turn: [.5, 0], follow: 0, color: intro.color,
 		material: music.material, shadow: 0, floor: music.floor, wave: [.02, 0], globe: 0
 	},
 	music,
