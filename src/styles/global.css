@@ -331,6 +331,11 @@ html[data-shape="running"] section + #work {
 	margin-top: 52vh;
 }
 
+/* the car drives off in the hold of Cars: Contact follows at once */
+html[data-shape="running"] section + #contact {
+	margin-top: 0;
+}
+
 @media print {
 	.shape,
 	.branch,
