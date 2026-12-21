@@ -202,3 +202,20 @@
 - [ ] **Step 6: Run `npm test && npm run test:browser`,** measure frame times, look at film strips from Clothing to Contact in both themes and sizes, and **commit** with message `pull the cover off the real car and let it burn rubber`.
 
 - [ ] **Step 7: Stop here.** Show Seb the site. Documentation and the final check follow when Seb says so.
+
+### Task 7: Other interests
+
+Runs after Task 6, because Task 6 works in the Cars section. Spec: "Third round from Seb: Other interests".
+
+**Files:**
+- Modify: `src/pages/index.astro`, `src/components/{Header,Interest,Music,Cars}.astro`, `src/styles/global.css` (a shared `h3` style; move it out of `TechStack.astro` if that is the only place), tests that select the headings of Music, Clothing or Cars (`tests/browser/page.spec.js` and any other).
+- Test: `tests/browser/page.spec.js`, `tests/browser/interests.spec.js` (new)
+
+**Interfaces:**
+- Produces: `h2#interests` "Other interests" with the line "Things I love outside of code." above `h3` Music; `h3` Clothing and Cars; menu link "Other interests" to `#interests`. Unchanged: the `data-stop` sections, their ids and the stops.
+
+- [ ] **Step 1: Write the failing tests:** the level 2 headings are About, Work, Tech stack, Other interests and Contact, and Music, Clothing and Cars are level 3 after "Other interests" in document order (also without JavaScript); the menu has a link "Other interests" that scrolls "Other interests" into view and the link "Interests" is gone; the headings Music, Clothing and Cars have the middle size, the same computed size as "Masters it well"; at 1440×900, 820×1180 and 390×844 the shape covers no text of "Other interests" at rest at Music and on the way from Tech stack to Music (the pixel method of `principles.spec.js`); the page is not longer than before within 2% (no extra screen).
+- [ ] **Step 2: Run them.** Expected: FAIL.
+- [ ] **Step 3: Implement it.** Keep the scroll layout: no new wrapper `section` that changes the `section + section` spacing, the `min-height` of the screens, or which sections `place.js` finds. The burnout hold at Cars and the reload placement stay as Task 6 leaves them.
+- [ ] **Step 4: Run `npm test` and the full browser suite once** (totals add up to the `--list` count); screenshots of Music with "Other interests", Clothing and Cars at 1440×900 and 390×844, light and dark.
+- [ ] **Step 5: Commit** `group music, clothing and cars as other interests`.

@@ -120,3 +120,17 @@ These replace earlier choices where they differ:
 3. The principles in "How I build" lose their big letter.
 4. The play button gets no background color, only a thin border in the text color around the icon.
 5. The shape at Music is not in the accent color, also not as an equalizer.
+
+## Third round from Seb: Other interests
+
+**Intent.** Music, Clothing and Cars are Seb's personal side, apart from work and tech stack. They should read as one group: "Other interests".
+
+**Approaches.** (A) One heading above the three, the three become sub-headings, each keeps its own screen and its own form of the shape. (B) The three side by side in one screen: the one shape can't be in three places, so the equalizer, the cloth and the burnout would need a new design. Seb chose A.
+
+**Design.**
+- A big heading "Other interests" (level 2, the size of the other section headings) with one line under it: "Things I love outside of code." (my call; Seb may rewrite it). It sits at the top of the Music screen, directly above Music. No extra screen, no extra scroll distance, no new stop: the shape goes from Tech stack to Music as now.
+- Music, Clothing and Cars get a level 3 heading in the middle text size (the size of "Masters it well" in Tech stack). Their text, controls, forms and the burnout stay as they are.
+- The menu item "Interests" becomes "Other interests" and goes to the new heading.
+- The stops stay `intro, about, work, stack, music, clothing, cars, contact`.
+
+**Left to the builder.** The exact markup, as long as the heading outline is right (h2 "Other interests" with h3 Music, Clothing, Cars below it), the scroll layout and the reload placement stay as they are, and the shape covers no text at rest or on the way from Tech stack to Music.
