@@ -28,7 +28,7 @@ const intro = {
 	color: { light: "#dcdeda", dark: "#b9bfba" }, material: [0, 0, 0, .15], shadow: .2, floor: -1.35, globe: 1
 }
 const music = {
-	name: "music", form: "music", clear: "#interests", at: [0, .3], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
+	name: "music", form: "music", clear: "#interests", at: [0, 0], size: 1.1, fit: 1.1, turn: [.5, 0], follow: 1,
 	color: intro.color, material: [.6, 0, 0, .1], shadow: 0, floor: -.9, wave: [1, 1], globe: 0
 }
 
@@ -85,7 +85,7 @@ const narrow = {
 	// the three songs make Music higher, so the way from Tech stack is longer: the height changes a bit later, or the shape
 	// would touch the last text of Tech stack
 	stack: { movesFirst: [.7, 1] },
-	music: { at: [0, .3], size: 1, fit: 1.9 },
+	music: { at: [0, 0], size: 1, fit: 1.9 },
 	clothing: { at: [0, .24], size: .85, fit: .8 },
 	cars: { at: [0, .24], size: 1.2, fit: .88 }
 }

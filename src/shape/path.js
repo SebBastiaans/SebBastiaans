@@ -58,6 +58,15 @@ export function getClearY(y, shapeHeight, textTop, margin, { height, halfHeight 
 	return y + Math.max(0, bottom - (textTop - margin)) / pixels
 }
 
+// The size and height of a shape that stays between the top of the screen and the text below it: as big and as high as the
+// stop says, or smaller and higher when there is less room. Never smaller than a quarter, then the text wins.
+// formHeight: in the units of the shape, before its scale. topMargin: pixels.
+export function getClearPose(y, scale, formHeight, textTop, margin, topMargin, screen) {
+	const room = (textTop - margin - topMargin) * screen.halfHeight * 2 / screen.height
+	const fitted = Math.max(Math.min(scale, room / formHeight), scale / 4)
+	return { scale: fitted, y: getClearY(y, fitted * formHeight, textTop, margin, screen) }
+}
+
 // Straight to the next stop. movesFirst: see stops.js
 export function mixPoses(movesFirst, start, end, whole) {
 	// amount: how far the form is. heightAmount: how far the shape is on its way up or down.

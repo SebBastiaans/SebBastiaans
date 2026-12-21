@@ -154,3 +154,36 @@ for (const size of [...narrowSizes, { width: 820, height: 1180 }]) {
 		expect(steps).toBeGreaterThan(40)
 	})
 }
+
+// The shape at rest at Music, in the middle of the screen: wave and equalizer both whole in view. The text of Other interests
+// is next to it or above it, so where it has no room (the shape has to keep clear of the heading) the middle is not reached.
+const centredSizes = [
+	{ width: 1440, height: 900 }, { width: 1280, height: 600 }, { width: 390, height: 844 }, { width: 820, height: 1180 },
+	{ width: 800, height: 600 }
+]
+
+for (const size of centredSizes) {
+	for (const view of ["wave", "equalizer"]) {
+		test(`the ${view} at Music is whole in view and in the middle at ${size.width}×${size.height}`, async ({ page }) => {
+			test.skip((page.viewportSize().width === 390) !== (size.width === 390), "is for the other project")
+			await page.setViewportSize(size)
+			await page.goto("/")
+			await page.locator("html[data-shape]").waitFor()
+			if (view === "equalizer") await page.evaluate(() => document.querySelector(".music-view [value='equalizer']").click())
+			await page.addStyleTag({ content: "header, main, .scroll-line { opacity: 0 }" })
+			await goToProgress(page, 4)
+			// the change to the equalizer is done
+			await page.waitForTimeout(1200)
+			const box = await getShapeBox(page)
+			expect(box.top, "the top is in view").toBeGreaterThan(1)
+			expect(box.bottom, "the bottom is in view").toBeLessThan(box.height - 2)
+			// in the middle of the screen, or as low as the text allows: the shape stays clear of the heading
+			const headingTop = await page.locator("#interests").evaluate(item => item.getBoundingClientRect().top)
+			const middle = (box.top + box.bottom) / 2
+			const target = Math.min(box.height / 2, headingTop - 24 - (box.bottom - box.top) / 2)
+			console.log(`${view} ${size.width}x${size.height}: ${box.top}-${box.bottom}, middle ${middle}, target ${target}, heading ${headingTop}`)
+			expect(Math.abs(middle - target) / box.height, "its middle is the middle of the screen, or the middle of the room above the text").toBeLessThanOrEqual(.05)
+			expect(box.bottom, "above the heading").toBeLessThanOrEqual(headingTop)
+		})
+	}
+}

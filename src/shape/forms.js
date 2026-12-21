@@ -17,7 +17,7 @@ const blob = measureBlob(WATER_ARMS)
 // the equalizer: the width of a bar and the height of all of them, in the units of the forms. 16 bars are less wide than
 // the wave, 10 on a phone fit in the part of the wave that is on the screen.
 const BAR_WIDTH = .25
-const EQUALIZER_HEIGHT = 1.5
+const EQUALIZER_HEIGHT = 1.2
 
 // name: also the name of the function in the shader. width: how wide that function makes the form. height: how high, for
 // the forms that have to stay clear of text, see getClearY() in path.js.

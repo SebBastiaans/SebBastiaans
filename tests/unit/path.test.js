@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { getFreeSpace, mixPassing, mixPoses } from "../../src/shape/path.js"
+import { getClearPose, getFreeSpace, mixPassing, mixPoses } from "../../src/shape/path.js"
 import { getStop, stops } from "../../src/shape/stops.js"
 
 const halfHeight = 2
@@ -82,4 +82,31 @@ test("a late start of the height keeps the shape at its height until the part in
 	// the form changes in the second half, as with true
 	assert.equal(mixPoses(late, low, high, .5).amount, mixPoses(true, low, high, .5).amount)
 	assert.equal(mixPoses(late, low, high, .8).amount, mixPoses(true, low, high, .8).amount)
+})
+
+// the pixels of a screen of 900 high: half of it is `halfHeight` units
+const screen = { height: 900, halfHeight }
+const pixelsOf = units => units * 900 / 2 / halfHeight
+
+test("a shape that has room stays as big as it is, in the middle when the text is far away", () => {
+	const pose = getClearPose(0, .5, 1.4, 800, 24, 16, screen)
+	assert.equal(pose.scale, .5)
+	assert.equal(pose.y, 0)
+})
+
+test("a shape that is in the way of the text goes up, a shape that doesn't fit between the top and the text gets smaller", () => {
+	const higher = getClearPose(0, .5, 1.4, 400, 24, 16, screen)
+	assert.equal(higher.scale, .5)
+	assert.ok(higher.y > 0)
+	// the bottom is 24px above the text
+	assert.ok(Math.abs(450 - pixelsOf(higher.y) + pixelsOf(.5 * 1.4) / 2 - 376) < 1e-9)
+	const smaller = getClearPose(0, 1.5, 1.4, 400, 24, 16, screen)
+	assert.ok(smaller.scale < 1.5)
+	// the whole shape fits between 16px from the top and 24px above the text
+	const top = 450 - pixelsOf(smaller.y) - pixelsOf(smaller.scale * 1.4) / 2
+	assert.ok(Math.abs(top - 16) < 1e-9)
+})
+
+test("a shape never gets smaller than a quarter, also when there is no room at all", () => {
+	assert.equal(getClearPose(0, 1, 1.4, 20, 24, 16, screen).scale, .25)
 })

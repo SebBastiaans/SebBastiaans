@@ -10,7 +10,7 @@ import { clamp } from "./numbers.js"
 import { nextOpening, startOpening } from "./opening.js"
 import { createMarks } from "./marks.js"
 import { loadCar } from "./model.js"
-import { getClearY, mixFall, mixPassing, mixPoses } from "./path.js"
+import { getClearPose, mixFall, mixPassing, mixPoses } from "./path.js"
 import { createPicture, snapToPixels } from "./picture.js"
 import { hasScrolledSince, keepPlace, showShape } from "./place.js"
 import { createProjects } from "./projects.js"
@@ -263,17 +263,17 @@ function start(
 		if (stop.isTracked) return toPose(snapToPixels(formElements[index].getBoundingClientRect()), stop.form)
 		const { width, height } = forms[formIndexes[stop.form]]
 		const scale = Math.min(stop.size, stop.fit * 2 * halfWidth / width)
-		return { x: stop.at[0] * halfWidth, y: getClearedY(index, stop, scale * height), scale }
+		return { x: stop.at[0] * halfWidth, ...getClearedPose(index, stop, scale, height) }
 	}
 
-	// the height of a stop, or higher when its text is in the way. The text is where it is when the stop is in the middle of
-	// the screen, wherever the page is now.
-	function getClearedY(index, { clear, at }, shapeHeight) {
+	// the height and size of a stop, or higher and smaller when its text is in the way. The text is where it is when the
+	// stop is in the middle of the screen, wherever the page is now.
+	function getClearedPose(index, { clear, at }, scale, height) {
 		const y = at[1] * HALF_HEIGHT
-		if (!clear) return y
+		if (!clear) return { y, scale }
 		const [section, text] = [stopElements[index], document.querySelector(clear)].map(element => element.getBoundingClientRect())
 		const textTop = innerHeight / 2 + text.top - (section.top + section.height / 2)
-		return getClearY(y, shapeHeight, textTop, 24, { height: canvas.clientHeight, halfHeight: HALF_HEIGHT })
+		return getClearPose(y, scale, height, textTop, 24, 16, { height: canvas.clientHeight, halfHeight: HALF_HEIGHT })
 	}
 
 	function getPath(from, to, whole) {
